@@ -1,0 +1,15 @@
+# Dependências
+node_modules/
+
+# Variáveis de ambiente (nunca enviar senhas/segredos)
+.env
+.env.*.local
+
+# Builds locais
+dist/
+dist-ssr/
+*.log
+
+# Documentos locais e sistema
+planejamento.docx
+.DS_Store
