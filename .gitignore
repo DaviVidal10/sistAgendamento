@@ -3,12 +3,22 @@ node_modules/
 
 # Variáveis de ambiente (nunca enviar senhas/segredos)
 .env
+.env.local
 .env.*.local
+backend.env
+frontend.env
 
 # Builds locais
+.next/
+out/
 dist/
 dist-ssr/
+*.tsbuildinfo
 *.log
+
+# Uploads locais
+backend/src/uploads/*
+!backend/src/uploads/.gitkeep
 
 # Documentos locais e sistema
 planejamento.docx

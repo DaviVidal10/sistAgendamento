@@ -1,0 +1,11 @@
+import { Router } from 'express';
+import AuthController from '../controllers/AuthController';
+import { verificarLogin } from '../middlewares/authMiddleware';
+
+const router = Router();
+
+router.post('/cadastro', (req, res) => AuthController.cadastro(req, res));
+router.post('/login', (req, res) => AuthController.login(req, res));
+router.get('/me', verificarLogin, (req, res) => AuthController.me(req, res));
+
+export default router;

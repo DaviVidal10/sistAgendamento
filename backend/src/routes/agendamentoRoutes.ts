@@ -1,0 +1,53 @@
+import { Router } from 'express';
+import AgendamentoController from '../controllers/AgendamentoController';
+import FinanceiroController from '../controllers/FinanceiroController';
+import { apenasAdmin, verificarLogin } from '../middlewares/authMiddleware';
+
+const router = Router();
+
+// Rotas públicas de confirmação por token UUID
+router.get('/confirmar/:token', (req, res) =>
+  AgendamentoController.consultarConfirmacaoPublica(req, res)
+);
+router.patch('/confirmar/:token', (req, res) =>
+  AgendamentoController.responderConfirmacaoPublica(req, res)
+);
+
+// Rotas autenticadas (paciente ou admin)
+router.post('/solicitar', verificarLogin, (req, res) =>
+  AgendamentoController.solicitar(req, res)
+);
+router.get('/meus-agendamentos', verificarLogin, (req, res) =>
+  AgendamentoController.meusAgendamentos(req, res)
+);
+router.patch('/agendamentos/:id/confirmacao', verificarLogin, (req, res) =>
+  AgendamentoController.atualizarConfirmacao(req, res)
+);
+
+// Rotas administrativas
+router.patch(
+  '/agendamentos/:id/presenca',
+  verificarLogin,
+  apenasAdmin,
+  (req, res) => AgendamentoController.atualizarPresenca(req, res)
+);
+router.patch(
+  '/agendamentos/:id/nota',
+  verificarLogin,
+  apenasAdmin,
+  (req, res) => AgendamentoController.salvarNota(req, res)
+);
+router.patch(
+  '/agendamentos/:id/pagamento',
+  verificarLogin,
+  apenasAdmin,
+  (req, res) => FinanceiroController.atualizarPagamento(req, res)
+);
+router.patch(
+  '/agendamentos/:id/responder',
+  verificarLogin,
+  apenasAdmin,
+  (req, res) => AgendamentoController.responderSolicitacao(req, res)
+);
+
+export default router;

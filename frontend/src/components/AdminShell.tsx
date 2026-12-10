@@ -1,0 +1,273 @@
+'use client';
+
+import { ReactNode, useState } from 'react';
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
+import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
+import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
+import MedicalServicesOutlinedIcon from '@mui/icons-material/MedicalServicesOutlined';
+import AttachMoneyOutlinedIcon from '@mui/icons-material/AttachMoneyOutlined';
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
+import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
+import MenuOutlinedIcon from '@mui/icons-material/MenuOutlined';
+import type { SecaoAdmin, Usuario } from '@/types';
+
+interface MenuItem {
+  id: SecaoAdmin;
+  label: string;
+  descricao: string;
+  disponivel: boolean;
+}
+
+const GRUPOS_MENU: Array<{ titulo: string; itens: MenuItem[] }> = [
+  {
+    titulo: 'Rotina',
+    itens: [
+      {
+        id: 'agenda',
+        label: 'Agenda',
+        descricao: 'Horários, reservas e acompanhamento diário',
+        disponivel: true,
+      },
+      {
+        id: 'solicitacoes',
+        label: 'Solicitações',
+        descricao: 'Aprovação e recusa de pedidos de pacientes',
+        disponivel: true,
+      },
+    ],
+  },
+  {
+    titulo: 'Gestão',
+    itens: [
+      {
+        id: 'pacientes',
+        label: 'Pacientes',
+        descricao: 'Cadastro, WhatsApp e histórico de consultas',
+        disponivel: true,
+      },
+      {
+        id: 'servicos',
+        label: 'Serviços',
+        descricao: 'Tipos de atendimento, duração e valores',
+        disponivel: true,
+      },
+      {
+        id: 'financeiro',
+        label: 'Financeiro',
+        descricao: 'Resumo mensal de recebimentos e previsões',
+        disponivel: true,
+      },
+      {
+        id: 'configuracoes',
+        label: 'Configurações',
+        descricao: 'Regras de cobrança, fechamento mensal e WhatsApp',
+        disponivel: true,
+      },
+    ],
+  },
+];
+
+const TODOS_ITENS_MENU = GRUPOS_MENU.flatMap((grupo) => grupo.itens);
+
+function IconeMenu({ id }: { id: SecaoAdmin }) {
+  const sx = { fontSize: 19 };
+  switch (id) {
+    case 'agenda':
+      return <CalendarMonthOutlinedIcon sx={sx} />;
+    case 'solicitacoes':
+      return <InboxOutlinedIcon sx={sx} />;
+    case 'servicos':
+      return <MedicalServicesOutlinedIcon sx={sx} />;
+    case 'financeiro':
+      return <AttachMoneyOutlinedIcon sx={sx} />;
+    case 'configuracoes':
+      return <SettingsOutlinedIcon sx={sx} />;
+    default:
+      return <PeopleOutlineIcon sx={sx} />;
+  }
+}
+
+interface AdminShellProps {
+  usuario: Usuario;
+  onSair: () => void;
+  secaoAtiva: SecaoAdmin;
+  onTrocarSecao: (secao: SecaoAdmin) => void;
+  pendentesCount?: number;
+  children: ReactNode;
+}
+
+export function AdminShell({
+  usuario,
+  onSair,
+  secaoAtiva,
+  onTrocarSecao,
+  pendentesCount = 0,
+  children,
+}: AdminShellProps) {
+  const [menuMobileAberto, setMenuMobileAberto] = useState(false);
+
+  const itemAtual =
+    TODOS_ITENS_MENU.find((item) => item.id === secaoAtiva) ||
+    TODOS_ITENS_MENU[0];
+
+  const [dataHojeFormatada] = useState(() =>
+    new Date().toLocaleDateString('pt-BR', {
+      weekday: 'long',
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+    })
+  );
+
+  function selecionarSecao(id: SecaoAdmin) {
+    onTrocarSecao(id);
+    setMenuMobileAberto(false);
+  }
+
+  return (
+    <div className="admin-shell">
+      <header className="admin-mobile-bar">
+        <button
+          type="button"
+          className="admin-mobile-menu-btn"
+          onClick={() => setMenuMobileAberto(true)}
+          aria-label="Abrir menu"
+        >
+          <MenuOutlinedIcon fontSize="small" />
+        </button>
+
+        <div className="admin-mobile-brand">
+          <span className="shell-logo-mark small" aria-hidden="true">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+            </svg>
+          </span>
+          <strong>{itemAtual.label}</strong>
+        </div>
+
+        <button type="button" className="btn-neutro" onClick={onSair}>
+          Sair
+        </button>
+      </header>
+
+      {menuMobileAberto && (
+        <div
+          className="admin-sidebar-backdrop"
+          onClick={() => setMenuMobileAberto(false)}
+        />
+      )}
+
+      <aside className={`admin-sidebar ${menuMobileAberto ? 'aberta' : ''}`}>
+        <div className="shell-brand">
+          <div className="shell-logo-mark" aria-hidden="true">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+            </svg>
+          </div>
+
+          <div className="shell-brand-text">
+            <strong>sistAgendamento</strong>
+            <span>Painel Clínico</span>
+          </div>
+
+          <button
+            type="button"
+            className="admin-sidebar-close"
+            onClick={() => setMenuMobileAberto(false)}
+            aria-label="Fechar menu"
+          >
+            ✕
+          </button>
+        </div>
+
+        <nav className="shell-nav" aria-label="Navegação administrativa">
+          {GRUPOS_MENU.map((grupo) => (
+            <div className="shell-nav-group" key={grupo.titulo}>
+              <span className="shell-nav-label">{grupo.titulo}</span>
+
+              {grupo.itens.map((item) => {
+                const ativo = secaoAtiva === item.id;
+                const mostrarBadgePendentes =
+                  item.id === 'solicitacoes' && pendentesCount > 0;
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`shell-nav-item ${ativo ? 'ativo' : ''}`}
+                    onClick={() => selecionarSecao(item.id)}
+                  >
+                    <IconeMenu id={item.id} />
+                    <span className="shell-nav-item-text">{item.label}</span>
+                    {mostrarBadgePendentes && (
+                      <span
+                        className="shell-nav-badge"
+                        aria-label={`${pendentesCount} pendente(s)`}
+                      >
+                        {pendentesCount}
+                      </span>
+                    )}
+                    {!item.disponivel && (
+                      <span className="shell-nav-tag">Em breve</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        <div className="shell-footer">
+          <div className="shell-user-card">
+            <div className="shell-avatar">
+              {usuario.nome.charAt(0).toUpperCase()}
+            </div>
+
+            <div className="shell-user-info">
+              <strong>{usuario.nome}</strong>
+              <span>{usuario.email}</span>
+            </div>
+          </div>
+
+          <button type="button" className="shell-logout-btn" onClick={onSair}>
+            <LogoutOutlinedIcon sx={{ fontSize: 17 }} />
+            Sair da conta
+          </button>
+        </div>
+      </aside>
+
+      <main className="admin-content">
+        <header className="admin-page-header">
+          <div>
+            <h1 className="admin-page-title">{itemAtual.label}</h1>
+            <p className="admin-page-subtitle">{itemAtual.descricao}</p>
+          </div>
+
+          <span className="admin-date-chip">{dataHojeFormatada}</span>
+        </header>
+
+        <div className="admin-page-body view-enter" key={secaoAtiva}>
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}

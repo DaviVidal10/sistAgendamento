@@ -1,0 +1,531 @@
+import { Request, Response } from 'express';
+import { QueryTypes } from 'sequelize';
+import { sequelize } from '../models';
+import { UUID_REGEX, validarServicoOpcional } from '../utils/agendaHelpers';
+
+class AgendamentoController {
+  async solicitar(req: Request, res: Response): Promise<Response> {
+    const { horario_id, servico_id } = req.body || {};
+    const clienteId = req.usuario?.id;
+
+    if (!horario_id) {
+      return res
+        .status(400)
+        .json({ message: 'Informe o horário desejado.' });
+    }
+
+    const transaction = await sequelize.transaction();
+    try {
+      const servicoCheck = await validarServicoOpcional(
+        servico_id,
+        transaction
+      );
+      if (!servicoCheck.valido) {
+        await transaction.rollback();
+        return res.status(400).json({ message: servicoCheck.erro });
+      }
+
+      const horarios = await sequelize.query<{ id: number; status: string }>(
+        `SELECT * FROM horarios_disponiveis WHERE id = :horarioId FOR UPDATE`,
+        {
+          replacements: { horarioId: Number(horario_id) },
+          type: QueryTypes.SELECT,
+          transaction,
+        }
+      );
+
+      const horario = horarios[0];
+      if (!horario) {
+        await transaction.rollback();
+        return res.status(404).json({ message: 'Horário não encontrado.' });
+      }
+
+      if (horario.status !== 'livre') {
+        await transaction.rollback();
+        return res.status(409).json({
+          message: 'Este horário já foi solicitado ou ocupado.',
+        });
+      }
+
+      await sequelize.query(
+        `UPDATE horarios_disponiveis SET status = 'pendente' WHERE id = :horarioId`,
+        {
+          replacements: { horarioId: Number(horario_id) },
+          transaction,
+        }
+      );
+
+      const agendamentoRes = await sequelize.query(
+        `INSERT INTO agendamentos (horario_id, cliente_id, servico_id, valor_cobrado_centavos, status)
+         VALUES (:horarioId, :clienteId, :servicoId, :valor, 'pendente')
+         RETURNING *`,
+        {
+          replacements: {
+            horarioId: Number(horario_id),
+            clienteId,
+            servicoId: servicoCheck.id,
+            valor: servicoCheck.valor_centavos,
+          },
+          type: QueryTypes.SELECT,
+          transaction,
+        }
+      );
+
+      await transaction.commit();
+      return res.status(201).json({
+        message: 'Solicitação enviada com sucesso.',
+        agendamento: agendamentoRes[0],
+      });
+    } catch (error) {
+      await transaction.rollback();
+      console.error('Erro ao solicitar agendamento:', error);
+      return res
+        .status(500)
+        .json({ message: 'Erro ao solicitar agendamento.' });
+    }
+  }
+
+  async meusAgendamentos(req: Request, res: Response): Promise<Response> {
+    try {
+      const agendamentos = await sequelize.query(
+        `SELECT
+          a.id,
+          a.horario_id,
+          a.servico_id,
+          s.nome AS servico_nome,
+          s.valor_centavos AS servico_valor_centavos,
+          a.status,
+          a.confirmacao_status,
+          a.presenca_status,
+          a.token_confirmacao,
+          a.mensagem_admin,
+          a.recorrente,
+          TO_CHAR(h.data, 'YYYY-MM-DD') AS data,
+          h.hora_inicio,
+          h.hora_fim,
+          h.status AS status_horario
+        FROM agendamentos a
+        JOIN horarios_disponiveis h ON h.id = a.horario_id
+        LEFT JOIN servicos s ON s.id = a.servico_id
+        WHERE a.cliente_id = :clienteId
+        ORDER BY h.data ASC, h.hora_inicio ASC`,
+        {
+          replacements: { clienteId: req.usuario?.id },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      return res.status(200).json(agendamentos);
+    } catch (error) {
+      console.error('Erro ao buscar agendamentos do cliente:', error);
+      return res
+        .status(500)
+        .json({ message: 'Erro ao buscar seus agendamentos.' });
+    }
+  }
+
+  async consultarConfirmacaoPublica(
+    req: Request,
+    res: Response
+  ): Promise<Response> {
+    const token = String(req.params.token || '');
+
+    if (!UUID_REGEX.test(token)) {
+      return res
+        .status(404)
+        .json({ message: 'Link de confirmação inválido ou expirado.' });
+    }
+
+    try {
+      const resultado = await sequelize.query(
+        `SELECT
+          a.id,
+          a.servico_id,
+          s.nome AS servico_nome,
+          s.valor_centavos AS servico_valor_centavos,
+          a.status AS status_agendamento,
+          a.confirmacao_status,
+          a.presenca_status,
+          a.mensagem_admin,
+          a.recorrente,
+          TO_CHAR(h.data, 'YYYY-MM-DD') AS data,
+          h.hora_inicio,
+          h.hora_fim,
+          h.status AS status_horario,
+          u.nome AS paciente_nome
+        FROM agendamentos a
+        JOIN horarios_disponiveis h ON h.id = a.horario_id
+        JOIN usuarios u ON u.id = a.cliente_id
+        LEFT JOIN servicos s ON s.id = a.servico_id
+        WHERE a.token_confirmacao = :token`,
+        {
+          replacements: { token },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      if (!resultado[0]) {
+        return res
+          .status(404)
+          .json({ message: 'Link de confirmação inválido ou expirado.' });
+      }
+
+      return res.status(200).json(resultado[0]);
+    } catch (error) {
+      console.error('Erro ao consultar dados da sessão:', error);
+      return res
+        .status(500)
+        .json({ message: 'Erro ao consultar dados da sessão.' });
+    }
+  }
+
+  async responderConfirmacaoPublica(
+    req: Request,
+    res: Response
+  ): Promise<Response> {
+    const token = String(req.params.token || '');
+    const { acao } = req.body || {};
+
+    if (!UUID_REGEX.test(token)) {
+      return res
+        .status(404)
+        .json({ message: 'Link de confirmação inválido ou expirado.' });
+    }
+
+    if (!['confirmado', 'remarcar'].includes(acao)) {
+      return res
+        .status(400)
+        .json({ message: "A ação deve ser 'confirmado' ou 'remarcar'." });
+    }
+
+    try {
+      const busca = await sequelize.query<{
+        id: number;
+        status: string;
+        status_horario: string;
+      }>(
+        `SELECT a.id, a.status, h.status AS status_horario
+         FROM agendamentos a
+         JOIN horarios_disponiveis h ON h.id = a.horario_id
+         WHERE a.token_confirmacao = :token`,
+        {
+          replacements: { token },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      const agendamento = busca[0];
+      if (!agendamento) {
+        return res
+          .status(404)
+          .json({ message: 'Link de confirmação inválido ou expirado.' });
+      }
+
+      if (
+        agendamento.status !== 'aprovado' ||
+        agendamento.status_horario !== 'ocupado'
+      ) {
+        return res
+          .status(409)
+          .json({ message: 'Este agendamento não está mais ativo.' });
+      }
+
+      const atualizado = await sequelize.query(
+        `UPDATE agendamentos
+         SET confirmacao_status = :acao, atualizado_em = NOW()
+         WHERE id = :id
+         RETURNING id, status, confirmacao_status, atualizado_em`,
+        {
+          replacements: { acao, id: agendamento.id },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      return res.status(200).json({
+        message:
+          acao === 'confirmado'
+            ? 'Presença confirmada! Obrigado por avisar.'
+            : 'Solicitação de remarcação registrada! O profissional foi avisado.',
+        agendamento: atualizado[0],
+      });
+    } catch (error) {
+      console.error('Erro ao registrar confirmação:', error);
+      return res
+        .status(500)
+        .json({ message: 'Erro ao registrar confirmação.' });
+    }
+  }
+
+  async atualizarConfirmacao(req: Request, res: Response): Promise<Response> {
+    const { id } = req.params;
+    const { confirmacao_status } = req.body || {};
+    const ehAdmin =
+      req.usuario?.perfil === 'admin' || req.usuario?.tipo === 'admin';
+
+    const permitidos = ehAdmin
+      ? ['aguardando', 'confirmado', 'remarcar']
+      : ['confirmado', 'remarcar'];
+
+    if (!permitidos.includes(confirmacao_status)) {
+      return res
+        .status(400)
+        .json({ message: 'Status de confirmação inválido.' });
+    }
+
+    try {
+      const busca = await sequelize.query<{
+        id: number;
+        cliente_id: number;
+        status: string;
+        status_horario: string;
+      }>(
+        `SELECT a.id, a.cliente_id, a.status, h.status AS status_horario
+         FROM agendamentos a
+         JOIN horarios_disponiveis h ON h.id = a.horario_id
+         WHERE a.id = :id`,
+        {
+          replacements: { id: Number(id) },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      const agendamento = busca[0];
+      if (!agendamento) {
+        return res.status(404).json({ message: 'Agendamento não encontrado.' });
+      }
+
+      if (!ehAdmin && agendamento.cliente_id !== req.usuario?.id) {
+        return res.status(403).json({
+          message: 'Você não tem permissão para alterar este agendamento.',
+        });
+      }
+
+      if (
+        agendamento.status !== 'aprovado' ||
+        agendamento.status_horario !== 'ocupado'
+      ) {
+        return res.status(409).json({
+          message:
+            'Apenas consultas aprovadas podem ter a confirmação alterada.',
+        });
+      }
+
+      const atualizado = await sequelize.query(
+        `UPDATE agendamentos
+         SET confirmacao_status = :status, atualizado_em = NOW()
+         WHERE id = :id
+         RETURNING id, status, confirmacao_status, atualizado_em`,
+        {
+          replacements: { status: confirmacao_status, id: Number(id) },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      const textos: Record<string, string> = {
+        confirmado: 'Presença marcada como confirmada.',
+        remarcar: 'Solicitação de remarcação registrada.',
+        aguardando: 'Status voltou para aguardando confirmação.',
+      };
+
+      return res.status(200).json({
+        message: textos[confirmacao_status],
+        agendamento: atualizado[0],
+      });
+    } catch (error) {
+      console.error('Erro ao atualizar confirmação da consulta:', error);
+      return res
+        .status(500)
+        .json({ message: 'Erro ao atualizar confirmação da consulta.' });
+    }
+  }
+
+  async atualizarPresenca(req: Request, res: Response): Promise<Response> {
+    const { id } = req.params;
+    const { presenca_status } = req.body || {};
+
+    if (!['pendente', 'concluida', 'falta'].includes(presenca_status)) {
+      return res.status(400).json({
+        message:
+          "O status de presença deve ser 'pendente', 'concluida' ou 'falta'.",
+      });
+    }
+
+    try {
+      const busca = await sequelize.query<{ id: number; status: string }>(
+        `SELECT id, status FROM agendamentos WHERE id = :id`,
+        {
+          replacements: { id: Number(id) },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      const agendamento = busca[0];
+      if (!agendamento) {
+        return res.status(404).json({ message: 'Agendamento não encontrado.' });
+      }
+
+      if (agendamento.status !== 'aprovado') {
+        return res.status(409).json({
+          message:
+            'Apenas consultas aprovadas podem ter comparecimento registrado.',
+        });
+      }
+
+      const atualizado = await sequelize.query(
+        `UPDATE agendamentos
+         SET presenca_status = :status, atualizado_em = NOW()
+         WHERE id = :id
+         RETURNING id, status, confirmacao_status, presenca_status, atualizado_em`,
+        {
+          replacements: { status: presenca_status, id: Number(id) },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      const textos: Record<string, string> = {
+        concluida: 'Consulta marcada como concluída.',
+        falta: 'Falta registrada no histórico do paciente.',
+        pendente: 'Registro de comparecimento redefinido.',
+      };
+
+      return res.status(200).json({
+        message: textos[presenca_status],
+        agendamento: atualizado[0],
+      });
+    } catch (error) {
+      console.error('Erro ao registrar comparecimento:', error);
+      return res
+        .status(500)
+        .json({ message: 'Erro ao registrar comparecimento.' });
+    }
+  }
+
+  async salvarNota(req: Request, res: Response): Promise<Response> {
+    const { id } = req.params;
+    const { nota_privada } = req.body || {};
+
+    if (
+      nota_privada !== undefined &&
+      nota_privada !== null &&
+      typeof nota_privada !== 'string'
+    ) {
+      return res
+        .status(400)
+        .json({ message: 'Formato inválido para a anotação.' });
+    }
+
+    const textoLimpo =
+      typeof nota_privada === 'string' && nota_privada.trim()
+        ? nota_privada.trim()
+        : null;
+
+    if (textoLimpo && textoLimpo.length > 5000) {
+      return res.status(400).json({
+        message: 'A anotação pode ter no máximo 5.000 caracteres.',
+      });
+    }
+
+    try {
+      const atualizado = await sequelize.query(
+        `UPDATE agendamentos
+         SET nota_privada = :texto,
+             nota_atualizada_em = CASE WHEN :texto::text IS NULL THEN NULL ELSE NOW() END,
+             atualizado_em = NOW()
+         WHERE id = :id
+         RETURNING id, nota_privada, nota_atualizada_em, atualizado_em`,
+        {
+          replacements: { texto: textoLimpo, id: Number(id) },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      if (!atualizado[0]) {
+        return res.status(404).json({ message: 'Agendamento não encontrado.' });
+      }
+
+      return res.status(200).json({
+        message: textoLimpo
+          ? 'Anotação privada salva com sucesso.'
+          : 'Anotação privada removida.',
+        agendamento: atualizado[0],
+      });
+    } catch (error) {
+      console.error('Erro ao salvar anotação da sessão:', error);
+      return res
+        .status(500)
+        .json({ message: 'Erro ao salvar anotação da sessão.' });
+    }
+  }
+
+  async responderSolicitacao(req: Request, res: Response): Promise<Response> {
+    const { id } = req.params;
+    const { decisao, mensagem_admin } = req.body || {};
+
+    if (!['aprovado', 'recusado'].includes(decisao)) {
+      return res.status(400).json({
+        message: "A decisão deve ser 'aprovado' ou 'recusado'.",
+      });
+    }
+
+    const transaction = await sequelize.transaction();
+    try {
+      const mensagemLimpa =
+        mensagem_admin && String(mensagem_admin).trim()
+          ? String(mensagem_admin).trim()
+          : null;
+
+      const mensagemFinal =
+        decisao === 'recusado'
+          ? mensagemLimpa || 'Solicitação recusada pelo profissional.'
+          : mensagemLimpa;
+
+      const resAg = await sequelize.query<{ id: number; horario_id: number }>(
+        `UPDATE agendamentos
+         SET status = :decisao, mensagem_admin = :mensagem, atualizado_em = NOW()
+         WHERE id = :id
+         RETURNING *`,
+        {
+          replacements: {
+            decisao,
+            mensagem: mensagemFinal,
+            id: Number(id),
+          },
+          type: QueryTypes.SELECT,
+          transaction,
+        }
+      );
+
+      const agendamento = resAg[0];
+      if (!agendamento) {
+        await transaction.rollback();
+        return res.status(404).json({ message: 'Agendamento não encontrado.' });
+      }
+
+      const novoStatusHorario = decisao === 'aprovado' ? 'ocupado' : 'livre';
+      await sequelize.query(
+        `UPDATE horarios_disponiveis SET status = :status WHERE id = :horarioId`,
+        {
+          replacements: {
+            status: novoStatusHorario,
+            horarioId: agendamento.horario_id,
+          },
+          transaction,
+        }
+      );
+
+      await transaction.commit();
+      return res.status(200).json({
+        message: `Solicitação marcada como ${decisao}.`,
+        agendamento,
+      });
+    } catch (error) {
+      await transaction.rollback();
+      console.error('Erro ao responder solicitação:', error);
+      return res
+        .status(500)
+        .json({ message: 'Erro ao responder solicitação.' });
+    }
+  }
+}
+
+export default new AgendamentoController();
