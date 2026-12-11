@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { api } from '@/lib/api';
 import { exportarParaExcel } from '@/lib/exportarExcel';
 import type { AgendamentoCliente, PacienteResumo } from '@/types';
@@ -59,7 +61,19 @@ export function PacientesPage() {
   const [email, setEmail] = useState('');
   const [telefone, setTelefone] = useState('');
   const [senha, setSenha] = useState('');
+  const [mostrarSenha, setMostrarSenha] = useState(false);
+  const [credenciaisGeradas, setCredenciaisGeradas] = useState<{
+    nome: string;
+    email: string;
+    senha: string;
+  } | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [abaStatus, setAbaStatus] = useState<'ativos' | 'arquivados'>('ativos');
+  const [confirmandoAcao, setConfirmandoAcao] = useState<{
+    id: number;
+    tipo: 'arquivar' | 'excluir';
+  } | null>(null);
+  const [processandoId, setProcessandoId] = useState<number | null>(null);
 
   const [drawerPaciente, setDrawerPaciente] = useState<PacienteResumo | null>(null);
   const [historico, setHistorico] = useState<AgendamentoCliente[]>([]);
@@ -84,7 +98,9 @@ export function PacientesPage() {
   async function carregarPacientes(exibirLoading = false) {
     if (exibirLoading) setCarregando(true);
     try {
-      const lista = await api<PacienteResumo[]>('/agenda/clientes');
+      const lista = await api<PacienteResumo[]>(
+        '/agenda/clientes?incluir_inativos=true'
+      );
       setPacientes(lista);
     } catch (err) {
       mostrarFeedback(err instanceof Error ? err.message : 'Erro ao carregar.', true);
@@ -97,25 +113,36 @@ export function PacientesPage() {
     carregarPacientes(true);
   }, []);
 
+  const pacientesAtivos = useMemo(
+    () => pacientes.filter((p) => p.ativo !== false),
+    [pacientes]
+  );
+
+  const pacientesArquivados = useMemo(
+    () => pacientes.filter((p) => p.ativo === false),
+    [pacientes]
+  );
+
   const pacientesFiltrados = useMemo(() => {
+    const base = abaStatus === 'ativos' ? pacientesAtivos : pacientesArquivados;
     const termo = busca.trim().toLowerCase();
-    if (!termo) return pacientes;
-    return pacientes.filter((p) => {
+    if (!termo) return base;
+    return base.filter((p) => {
       const emNome = p.nome?.toLowerCase().includes(termo);
       const emEmail = p.email?.toLowerCase().includes(termo);
       const emTel = p.telefone?.toLowerCase().includes(termo);
       return Boolean(emNome || emEmail || emTel);
     });
-  }, [pacientes, busca]);
+  }, [abaStatus, pacientesAtivos, pacientesArquivados, busca]);
 
   const comConsultaAgendada = useMemo(
-    () => pacientes.filter((p) => Boolean(p.proxima_consulta)).length,
-    [pacientes]
+    () => pacientesAtivos.filter((p) => Boolean(p.proxima_consulta)).length,
+    [pacientesAtivos]
   );
 
   const comWhatsApp = useMemo(
-    () => pacientes.filter((p) => Boolean(montarLinkWhatsApp(p.telefone, p.nome))).length,
-    [pacientes]
+    () => pacientesAtivos.filter((p) => Boolean(montarLinkWhatsApp(p.telefone, p.nome))).length,
+    [pacientesAtivos]
   );
 
   function handleExportarExcel() {
@@ -144,6 +171,7 @@ export function PacientesPage() {
     setEmail('');
     setTelefone('');
     setSenha('');
+    setMostrarSenha(false);
     setModalAberto(true);
   }
 
@@ -153,6 +181,7 @@ export function PacientesPage() {
     setEmail(paciente.email || '');
     setTelefone(paciente.telefone || '');
     setSenha('');
+    setMostrarSenha(false);
     setModalAberto(true);
   }
 
@@ -160,6 +189,7 @@ export function PacientesPage() {
     if (!salvando) {
       setModalAberto(false);
       setEditandoPaciente(null);
+      setMostrarSenha(false);
     }
   }
 
@@ -177,7 +207,12 @@ export function PacientesPage() {
           `/agenda/clientes/${editandoPaciente.id}`,
           {
             method: 'PATCH',
-            body: JSON.stringify({ nome, email, telefone }),
+            body: JSON.stringify({
+              nome: nome.trim(),
+              email: email.trim().toLowerCase(),
+              telefone: telefone.trim(),
+              ...(senha.trim() ? { senha: senha.trim() } : {}),
+            }),
           }
         );
         mostrarFeedback(res.message || 'Dados atualizados.');
@@ -188,20 +223,100 @@ export function PacientesPage() {
           );
         }
       } else {
-        const res = await api<{ message?: string }>('/agenda/clientes', {
+        const res = await api<{
+          message?: string;
+          senha_temporaria?: string | null;
+          paciente?: PacienteResumo;
+        }>('/agenda/clientes', {
           method: 'POST',
-          body: JSON.stringify({ nome, email, telefone, senha }),
+          body: JSON.stringify({
+            nome: nome.trim(),
+            email: email.trim().toLowerCase(),
+            telefone: telefone.trim(),
+            senha: senha.trim(),
+          }),
         });
+        if (res.senha_temporaria && res.paciente) {
+          setCredenciaisGeradas({
+            nome: res.paciente.nome,
+            email: res.paciente.email,
+            senha: res.senha_temporaria,
+          });
+        } else {
+          setCredenciaisGeradas(null);
+        }
         mostrarFeedback(res.message || 'Paciente cadastrado.');
       }
 
       setModalAberto(false);
       setEditandoPaciente(null);
+      setSenha('');
+      setMostrarSenha(false);
       await carregarPacientes();
     } catch (err) {
       mostrarFeedback(err instanceof Error ? err.message : 'Erro ao salvar.', true);
     } finally {
       setSalvando(false);
+    }
+  }
+
+  async function handleAlterarStatusPaciente(
+    paciente: PacienteResumo,
+    ativo: boolean
+  ) {
+    setProcessandoId(paciente.id);
+    try {
+      const res = await api<{ message?: string }>(
+        `/agenda/clientes/${paciente.id}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ ativo }),
+        }
+      );
+
+      mostrarFeedback(
+        res.message || (ativo ? 'Paciente reativado.' : 'Paciente arquivado.')
+      );
+      setConfirmandoAcao(null);
+
+      if (!ativo && drawerPaciente && drawerPaciente.id === paciente.id) {
+        fecharDrawer();
+      }
+
+      await carregarPacientes();
+    } catch (err) {
+      mostrarFeedback(
+        err instanceof Error ? err.message : 'Erro ao atualizar status.',
+        true
+      );
+    } finally {
+      setProcessandoId(null);
+    }
+  }
+
+  async function handleExcluirPaciente(paciente: PacienteResumo) {
+    setProcessandoId(paciente.id);
+    try {
+      const res = await api<{ message?: string }>(
+        `/agenda/clientes/${paciente.id}`,
+        { method: 'DELETE' }
+      );
+
+      mostrarFeedback(res.message || 'Paciente excluído definitivamente.');
+      setConfirmandoAcao(null);
+
+      if (drawerPaciente && drawerPaciente.id === paciente.id) {
+        fecharDrawer();
+      }
+
+      await carregarPacientes();
+    } catch (err) {
+      mostrarFeedback(
+        err instanceof Error ? err.message : 'Erro ao excluir paciente.',
+        true
+      );
+    } finally {
+      setProcessandoId(null);
     }
   }
 
@@ -286,8 +401,8 @@ export function PacientesPage() {
       <section className="top-action-bar">
         <div className="metrics-group">
           <div className="metric-pill">
-            <span>Total de pacientes</span>
-            <strong>{pacientes.length}</strong>
+            <span>Pacientes ativos</span>
+            <strong>{pacientesAtivos.length}</strong>
           </div>
           <div className="metric-pill">
             <span>Com próxima consulta</span>
@@ -316,22 +431,99 @@ export function PacientesPage() {
         </div>
       </section>
 
+      {credenciaisGeradas && (
+        <section className="card-white" style={{ borderColor: '#a7f3d0', background: '#ecfdf5' }}>
+          <div className="agenda-toolbar" style={{ marginBottom: '8px' }}>
+            <div>
+              <h3 className="section-title" style={{ color: '#065f46', marginBottom: '4px' }}>
+                Acesso gerado para {credenciaisGeradas.nome}
+              </h3>
+              <p className="section-subtitle" style={{ color: '#047857', margin: 0 }}>
+                Copie e envie ao paciente — a senha temporária só é exibida neste momento.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="toast-close"
+              style={{ color: '#065f46' }}
+              onClick={() => setCredenciaisGeradas(null)}
+              aria-label="Fechar aviso de credenciais"
+            >
+              ✕
+            </button>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ fontSize: '0.88rem', color: '#064e3b' }}>
+              <strong>E-mail:</strong> {credenciaisGeradas.email} {' • '}
+              <strong>Senha temporária:</strong>{' '}
+              <code style={{ background: '#ffffff', padding: '2px 8px', borderRadius: '6px', border: '1px solid #a7f3d0', fontWeight: 700 }}>
+                {credenciaisGeradas.senha}
+              </code>
+            </div>
+            <button
+              type="button"
+              className="btn-aprovar"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(credenciaisGeradas.senha);
+                  mostrarFeedback('Senha temporária copiada!');
+                } catch {
+                  mostrarFeedback(`Senha: ${credenciaisGeradas.senha}`);
+                }
+              }}
+            >
+              Copiar senha
+            </button>
+          </div>
+        </section>
+      )}
+
       <section className="card-white">
         <div className="pacientes-toolbar">
           <div>
-            <h3 className="section-title" style={{ marginBottom: '4px' }}>Pacientes cadastrados</h3>
+            <h3 className="section-title" style={{ marginBottom: '4px' }}>
+              {abaStatus === 'ativos' ? 'Pacientes ativos' : 'Pacientes arquivados'}
+            </h3>
             <p className="section-subtitle" style={{ marginTop: 0, marginBottom: 0 }}>
-              Clique em Histórico para ver sessões ou use o atalho do WhatsApp.
+              {abaStatus === 'ativos'
+                ? 'Arquivar libera vagas futuras preservando todo o histórico clínico e financeiro.'
+                : 'Pacientes arquivados não podem acessar a agenda, mas mantêm histórico preservado.'}
             </p>
           </div>
-          <div className="search-input-wrap">
-            <input
-              type="search"
-              className="input-clean search-input"
-              placeholder="Buscar por nome, e-mail ou telefone..."
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-            />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <div className="filter-pills">
+              <button
+                type="button"
+                className={`filter-pill ${abaStatus === 'ativos' ? 'ativo' : ''}`}
+                onClick={() => {
+                  setAbaStatus('ativos');
+                  setConfirmandoAcao(null);
+                }}
+              >
+                Ativos ({pacientesAtivos.length})
+              </button>
+              <button
+                type="button"
+                className={`filter-pill ${abaStatus === 'arquivados' ? 'ativo' : ''}`}
+                onClick={() => {
+                  setAbaStatus('arquivados');
+                  setConfirmandoAcao(null);
+                }}
+              >
+                Arquivados ({pacientesArquivados.length})
+              </button>
+            </div>
+
+            <div className="search-input-wrap">
+              <input
+                type="search"
+                className="input-clean search-input"
+                placeholder="Buscar por nome, e-mail ou telefone..."
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+              />
+            </div>
           </div>
         </div>
 
@@ -342,9 +534,11 @@ export function PacientesPage() {
             <p>
               {busca.trim()
                 ? 'Nenhum paciente encontrado para essa busca.'
-                : 'Nenhum paciente cadastrado ainda.'}
+                : abaStatus === 'arquivados'
+                  ? 'Nenhum paciente arquivado no momento.'
+                  : 'Nenhum paciente cadastrado ainda.'}
             </p>
-            {!busca.trim() && (
+            {!busca.trim() && abaStatus === 'ativos' && (
               <button type="button" className="btn-royal" style={{ marginTop: '12px' }} onClick={abrirCadastro}>
                 + Cadastrar primeiro paciente
               </button>
@@ -388,7 +582,7 @@ export function PacientesPage() {
                   </div>
 
                   <div className="slot-actions">
-                    {linkWhats && (
+                    {linkWhats && p.ativo !== false && (
                       <a className="btn-whatsapp" href={linkWhats} target="_blank" rel="noreferrer">
                         WhatsApp
                       </a>
@@ -396,9 +590,116 @@ export function PacientesPage() {
                     <button type="button" className="btn-neutro" onClick={() => abrirHistorico(p)}>
                       Histórico
                     </button>
-                    <button type="button" className="btn-neutro" onClick={() => abrirEdicao(p)}>
-                      Editar
-                    </button>
+
+                    {p.ativo !== false ? (
+                      <>
+                        <button type="button" className="btn-neutro" onClick={() => abrirEdicao(p)}>
+                          Editar
+                        </button>
+
+                        {confirmandoAcao?.id === p.id ? (
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              className={
+                                confirmandoAcao.tipo === 'excluir'
+                                  ? 'btn-recusar'
+                                  : 'btn-desmarcar'
+                              }
+                              disabled={processandoId === p.id}
+                              onClick={() =>
+                                confirmandoAcao.tipo === 'excluir'
+                                  ? handleExcluirPaciente(p)
+                                  : handleAlterarStatusPaciente(p, false)
+                              }
+                            >
+                              {processandoId === p.id
+                                ? 'Aguarde...'
+                                : confirmandoAcao.tipo === 'excluir'
+                                  ? 'Confirmar exclusão?'
+                                  : 'Arquivar?'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-neutro"
+                              disabled={processandoId === p.id}
+                              onClick={() => setConfirmandoAcao(null)}
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-desmarcar-outline"
+                              onClick={() =>
+                                setConfirmandoAcao({ id: p.id, tipo: 'arquivar' })
+                              }
+                              title="Arquivar paciente preservando histórico financeiro e clínico"
+                            >
+                              Arquivar
+                            </button>
+                            {!p.possui_historico_protegido && (
+                              <button
+                                type="button"
+                                className="btn-recusar-outline"
+                                onClick={() =>
+                                  setConfirmandoAcao({ id: p.id, tipo: 'excluir' })
+                                }
+                                title="Excluir definitivamente (disponível apenas para cadastros sem histórico)"
+                              >
+                                Excluir
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="btn-aprovar"
+                          disabled={processandoId === p.id}
+                          onClick={() => handleAlterarStatusPaciente(p, true)}
+                        >
+                          {processandoId === p.id ? 'Reativando...' : 'Reativar'}
+                        </button>
+
+                        {!p.possui_historico_protegido &&
+                          (confirmandoAcao?.id === p.id &&
+                          confirmandoAcao.tipo === 'excluir' ? (
+                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                              <button
+                                type="button"
+                                className="btn-recusar"
+                                disabled={processandoId === p.id}
+                                onClick={() => handleExcluirPaciente(p)}
+                              >
+                                Confirmar?
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-neutro"
+                                disabled={processandoId === p.id}
+                                onClick={() => setConfirmandoAcao(null)}
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-recusar-outline"
+                              onClick={() =>
+                                setConfirmandoAcao({ id: p.id, tipo: 'excluir' })
+                              }
+                            >
+                              Excluir
+                            </button>
+                          ))}
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -442,6 +743,7 @@ export function PacientesPage() {
               <label className="label-clean" htmlFor="pac-email">E-mail</label>
               <input
                 id="pac-email"
+                name="paciente_email_cadastro"
                 className="input-clean"
                 type="email"
                 required
@@ -454,6 +756,7 @@ export function PacientesPage() {
               <label className="label-clean" htmlFor="pac-tel">Telefone / WhatsApp (opcional)</label>
               <input
                 id="pac-tel"
+                name="paciente_telefone_cadastro"
                 className="input-clean"
                 type="tel"
                 autoComplete="off"
@@ -462,20 +765,41 @@ export function PacientesPage() {
                 onChange={(e) => setTelefone(e.target.value)}
               />
 
-              {!editandoPaciente && (
-                <>
-                  <label className="label-clean" htmlFor="pac-senha">Senha inicial (opcional)</label>
-                  <input
-                    id="pac-senha"
-                    className="input-clean"
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder="Se vazio, gera uma senha automática"
-                    value={senha}
-                    onChange={(e) => setSenha(e.target.value)}
-                  />
-                </>
-              )}
+              <label className="label-clean" htmlFor="pac-senha">
+                {editandoPaciente
+                  ? 'Nova senha (opcional — deixe vazio para manter)'
+                  : 'Senha inicial (opcional)'}
+              </label>
+              <div className="password-input-wrap">
+                <input
+                  id="pac-senha"
+                  name="paciente_senha_inicial"
+                  className="input-clean password-input"
+                  type={mostrarSenha ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  placeholder={
+                    editandoPaciente
+                      ? 'Digite apenas se quiser redefinir a senha'
+                      : 'Se vazio, gera uma senha automática exibida na tela'
+                  }
+                  value={senha}
+                  onChange={(e) => setSenha(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="password-toggle-btn"
+                  onClick={() => setMostrarSenha((atual) => !atual)}
+                  aria-label={mostrarSenha ? 'Ocultar senha' : 'Visualizar senha'}
+                  aria-pressed={mostrarSenha}
+                  title={mostrarSenha ? 'Ocultar senha' : 'Visualizar senha'}
+                >
+                  {mostrarSenha ? (
+                    <VisibilityOffOutlinedIcon fontSize="small" />
+                  ) : (
+                    <VisibilityOutlinedIcon fontSize="small" />
+                  )}
+                </button>
+              </div>
 
               <button className="btn-royal" type="submit" style={{ width: '100%', marginTop: '4px' }} disabled={salvando}>
                 {salvando ? 'Salvando...' : editandoPaciente ? 'Salvar alterações' : 'Cadastrar paciente'}

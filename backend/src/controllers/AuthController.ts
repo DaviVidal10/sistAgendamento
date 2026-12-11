@@ -9,7 +9,9 @@ class AuthController {
   async cadastro(req: Request, res: Response): Promise<Response> {
     const { nome, email, senha } = req.body || {};
 
-    if (!nome?.trim() || !email?.trim() || !senha) {
+    const senhaLimpa = typeof senha === 'string' ? senha.trim() : String(senha || '').trim();
+
+    if (!nome?.trim() || !email?.trim() || !senhaLimpa) {
       return res
         .status(400)
         .json({ message: 'Nome, e-mail e senha são obrigatórios.' });
@@ -17,7 +19,7 @@ class AuthController {
 
     try {
       const emailNormalizado = String(email).trim().toLowerCase();
-      const senhaHash = await bcrypt.hash(String(senha), 10);
+      const senhaHash = await bcrypt.hash(senhaLimpa, 10);
 
       const perfilCliente = await PerfilUsuario.findOne({
         where: { nome: 'cliente' },
@@ -81,10 +83,13 @@ class AuthController {
           .json({ message: 'E-mail ou senha incorretos.' });
       }
 
-      const senhaValida = await bcrypt.compare(
-        String(senha),
-        usuario.senha_hash
-      );
+      const senhaBruta = String(senha);
+      const senhaLimpa = senhaBruta.trim();
+
+      let senhaValida = await bcrypt.compare(senhaLimpa, usuario.senha_hash);
+      if (!senhaValida && senhaLimpa !== senhaBruta) {
+        senhaValida = await bcrypt.compare(senhaBruta, usuario.senha_hash);
+      }
       if (!senhaValida) {
         return res
           .status(401)

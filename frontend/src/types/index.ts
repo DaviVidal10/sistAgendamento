@@ -40,6 +40,8 @@ export interface PacienteResumo {
   nome: string;
   email: string;
   telefone: string | null;
+  ativo?: boolean;
+  possui_historico_protegido?: boolean;
   criado_em?: string;
   total_agendamentos: number;
   total_concluidas: number;

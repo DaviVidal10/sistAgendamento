@@ -31,7 +31,11 @@ export function Login({ onLoginSucesso, avisoInicial = '' }: LoginProps) {
       if (modoCadastro) {
         await api('/auth/cadastro', {
           method: 'POST',
-          body: JSON.stringify({ nome, email, senha }),
+          body: JSON.stringify({
+            nome: nome.trim(),
+            email: email.trim().toLowerCase(),
+            senha: senha.trim(),
+          }),
         });
         setAviso('Conta de paciente criada! Faça login abaixo.');
         setModoCadastro(false);
@@ -42,7 +46,10 @@ export function Login({ onLoginSucesso, avisoInicial = '' }: LoginProps) {
           '/auth/login',
           {
             method: 'POST',
-            body: JSON.stringify({ email, senha }),
+            body: JSON.stringify({
+              email: email.trim().toLowerCase(),
+              senha: senha.trim(),
+            }),
           }
         );
         localStorage.setItem('token', dados.token);
