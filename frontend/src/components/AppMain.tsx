@@ -38,8 +38,11 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
   const [avisoSessao, setAvisoSessao] = useState('');
 
   useEffect(() => {
+    let ativo = true;
+
     try {
       const salvo = localStorage.getItem('usuario');
+      const tokenSalvo = localStorage.getItem('token');
       if (salvo) {
         const parsed = JSON.parse(salvo) as Usuario;
         if (
@@ -48,6 +51,26 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
           parsed.tenant_slug === tenantSlugInicial.trim().toLowerCase()
         ) {
           setUsuario(parsed);
+
+          if (tokenSalvo) {
+            api<{ usuario: Usuario }>('/auth/me')
+              .then((res) => {
+                if (!ativo || !res?.usuario) return;
+                const sincronizado: Usuario = {
+                  ...parsed,
+                  ...res.usuario,
+                };
+                setUsuario(sincronizado);
+                try {
+                  localStorage.setItem('usuario', JSON.stringify(sincronizado));
+                } catch {
+                  // ignora restrição de storage
+                }
+              })
+              .catch(() => {
+                // Em caso de 401, api.ts já dispara sessao-expirada; outros erros mantêm sessão local
+              });
+          }
         }
       }
     } catch {
@@ -69,6 +92,7 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
 
     window.addEventListener('sessao-expirada', handleSessaoExpirada);
     return () => {
+      ativo = false;
       window.removeEventListener('sessao-expirada', handleSessaoExpirada);
     };
   }, [tenantSlugInicial]);
