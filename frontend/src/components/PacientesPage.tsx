@@ -169,7 +169,7 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
       Faltas: p.total_faltas || 0,
     }));
 
-    exportarParaExcel(linhas, 'Pacientes', 'pacientes-sistagendamento.xlsx');
+    exportarParaExcel(linhas, 'Pacientes', 'pacientes-atendly.xlsx');
     mostrarFeedback('Planilha de pacientes exportada!');
   }
 

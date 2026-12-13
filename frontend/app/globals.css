@@ -2972,19 +2972,28 @@ body {
   animation: viewEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ================= VISÃO GERAL / DASHBOARD EXECUTIVO (ESTILO PULSO) ================= */
-.home-hero-bar {
+/* ================= RESUMO DO DIA (TELA INÍCIO ENXUTA) ================= */
+.home-top-strip {
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
   gap: 14px;
+  margin-bottom: 18px;
+  padding: 2px 4px;
+}
+
+.home-kpi-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
   margin-bottom: 20px;
-  padding: 18px 22px;
-  background: #ffffff;
-  border: 1px solid var(--borda-suave);
-  border-radius: 22px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+@media (max-width: 760px) {
+  .home-kpi-grid-3 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .home-greeting {
@@ -3138,63 +3147,6 @@ body {
 
 .home-alert-item.perigo > span:last-child {
   color: #b91c1c;
-}
-
-.home-progress-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.84rem;
-  color: var(--texto-suave);
-  margin-bottom: 8px;
-}
-
-.home-progress-header strong {
-  color: var(--texto-escuro);
-}
-
-.home-progress-track {
-  width: 100%;
-  height: 10px;
-  border-radius: 999px;
-  background: var(--cinza-item);
-  overflow: hidden;
-  margin-bottom: 16px;
-}
-
-.home-progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--azul-royal) 0%, #10b981 100%);
-  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.home-mini-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.home-mini-stat {
-  background: var(--cinza-fundo);
-  border: 1px solid var(--borda-suave);
-  border-radius: 14px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.home-mini-stat span {
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--texto-suave);
-}
-
-.home-mini-stat strong {
-  font-size: 1.08rem;
-  font-weight: 800;
-  color: var(--texto-escuro);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3872,4 +3824,60 @@ body {
 [data-theme='dark'] .agenda-closed-banner {
   background: #162033;
   border-color: var(--borda-suave);
+}
+
+/* ================= BOTÕES INTERATIVOS DA SIDEBAR (MARCA E PERFIL) ================= */
+.shell-brand-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 4px;
+  margin: -4px;
+  border-radius: 14px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.shell-brand-btn:hover {
+  background: var(--cinza-fundo);
+}
+
+.shell-user-card-btn {
+  width: 100%;
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.shell-user-card-btn:hover {
+  border-color: #cbd5e1;
+  background: var(--cinza-item);
+}
+
+.shell-user-chevron {
+  margin-left: auto;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--texto-suave);
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.shell-user-card-btn:hover .shell-user-chevron {
+  color: var(--azul-royal);
+  transform: translateX(2px);
+}
+
+[data-theme='dark'] .shell-brand-btn:hover {
+  background: #162033;
+}
+
+[data-theme='dark'] .shell-user-card-btn:hover {
+  background: #1c2840;
+  border-color: #334155;
 }

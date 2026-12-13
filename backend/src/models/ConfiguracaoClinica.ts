@@ -73,7 +73,7 @@ ConfiguracaoClinica.init(
     nome_clinica: {
       type: DataTypes.STRING(150),
       allowNull: false,
-      defaultValue: 'sistAgendamento',
+      defaultValue: 'Atendly',
     },
     modelo_cobranca: {
       type: DataTypes.STRING(20),

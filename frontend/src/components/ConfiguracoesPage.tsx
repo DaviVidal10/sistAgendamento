@@ -28,7 +28,7 @@ export function ConfiguracoesPage({
   const [salvando, setSalvando] = useState(false);
   const [toast, setToast] = useState<{ texto: string; tipo: 'ok' | 'erro' } | null>(null);
 
-  const [nomeClinica, setNomeClinica] = useState('sistAgendamento');
+  const [nomeClinica, setNomeClinica] = useState('Atendly');
   const [tenantTipo, setTenantTipo] = useState<TipoTenant>('autonomo');
   const [tenantSlug, setTenantSlug] = useState('padrao');
   const [modeloCobranca, setModeloCobranca] = useState<'mensal' | 'por_sessao'>('mensal');
@@ -54,7 +54,7 @@ export function ConfiguracoesPage({
     setCarregando(true);
     try {
       const cfg = await api<ConfiguracaoClinica>('/agenda/configuracoes');
-      setNomeClinica(cfg.nome_clinica || 'sistAgendamento');
+      setNomeClinica(cfg.nome_clinica || 'Atendly');
       setTenantTipo(cfg.tenant_tipo || 'autonomo');
       setTenantSlug(cfg.tenant_slug || 'padrao');
       setModeloCobranca(cfg.modelo_cobranca || 'mensal');

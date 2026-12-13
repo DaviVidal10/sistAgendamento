@@ -4,6 +4,7 @@ import { FormEvent, useState } from 'react';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { api } from '@/lib/api';
+import { BrandLogo } from '@/components/BrandLogo';
 import type { EspacoPublico, Usuario } from '@/types';
 
 interface LoginProps {
@@ -86,27 +87,12 @@ export function Login({
       <div className="auth-card">
         <div className="auth-brand">
           <div className="shell-logo-mark" aria-hidden="true">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-            </svg>
+            <BrandLogo size={20} />
           </div>
           <div>
-            <h1>{espacoPublico?.nome || 'sistAgendamento'}</h1>
+            <h1>{espacoPublico?.nome || 'Atendly'}</h1>
             <span>
-              {espacoPublico
-                ? espacoPublico.tipo === 'clinica'
-                  ? 'Agenda da Clínica'
-                  : 'Agenda Profissional'
-                : 'Gestão de Atendimentos'}
+              {espacoPublico ? 'Agendamento online' : 'Gestão de Atendimentos'}
             </span>
           </div>
         </div>

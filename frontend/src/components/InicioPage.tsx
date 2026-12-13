@@ -1,12 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { ehHorarioDisponivelParaAdmin } from '@/lib/agendaTempo';
 import type {
   FinanceiroResponse,
   HorarioAgenda,
-  PacienteResumo,
   SecaoAdmin,
   Usuario,
 } from '@/types';
@@ -90,43 +89,58 @@ export function InicioPage({
   const mesAtual = obterMesAtual();
 
   const [horarios, setHorarios] = useState<HorarioAgenda[]>([]);
-  const [pacientes, setPacientes] = useState<PacienteResumo[]>([]);
   const [financeiro, setFinanceiro] = useState<FinanceiroResponse | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
 
-  async function carregarPainel(exibirLoading = false) {
-    if (exibirLoading) setCarregando(true);
-    setErro('');
-    try {
-      const [listaHorarios, listaPacientes, dadosFinanceiro] = await Promise.all([
-        api<HorarioAgenda[]>('/agenda/horarios'),
-        api<PacienteResumo[]>('/agenda/clientes'),
-        api<FinanceiroResponse>(`/agenda/financeiro?mes=${mesAtual}`),
-      ]);
+  const carregarPainel = useCallback(
+    async (exibirLoading = false) => {
+      if (exibirLoading) setCarregando(true);
+      setErro('');
+      try {
+        const [listaHorarios, dadosFinanceiro] = await Promise.all([
+          api<HorarioAgenda[]>('/agenda/horarios'),
+          api<FinanceiroResponse>(`/agenda/financeiro?mes=${mesAtual}`),
+        ]);
 
-      setHorarios(listaHorarios);
-      setPacientes(listaPacientes);
-      setFinanceiro(dadosFinanceiro);
+        setHorarios(listaHorarios);
+        setFinanceiro(dadosFinanceiro);
 
-      const qtdPendentes = listaHorarios.filter(
-        (h) => h.status === 'pendente'
-      ).length;
-      onAtualizarPendentes?.(qtdPendentes);
-    } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao carregar visão geral.'
-      );
-    } finally {
-      setCarregando(false);
-    }
-  }
+        const qtdPendentes = listaHorarios.filter(
+          (h) => h.status === 'pendente'
+        ).length;
+        onAtualizarPendentes?.(qtdPendentes);
+      } catch (err) {
+        setErro(
+          err instanceof Error ? err.message : 'Erro ao carregar resumo do dia.'
+        );
+      } finally {
+        setCarregando(false);
+      }
+    },
+    [mesAtual, onAtualizarPendentes]
+  );
 
   useEffect(() => {
     carregarPainel(true);
-    // Carga inicial única do dashboard executivo.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [carregarPainel]);
+
+  useEffect(() => {
+    function atualizarAoVoltar() {
+      if (document.visibilityState === 'visible') {
+        carregarPainel(false);
+      }
+    }
+
+    window.addEventListener('online', atualizarAoVoltar);
+    window.addEventListener('focus', atualizarAoVoltar);
+    document.addEventListener('visibilitychange', atualizarAoVoltar);
+    return () => {
+      window.removeEventListener('online', atualizarAoVoltar);
+      window.removeEventListener('focus', atualizarAoVoltar);
+      document.removeEventListener('visibilitychange', atualizarAoVoltar);
+    };
+  }, [carregarPainel]);
 
   const pendentes = useMemo(
     () => horarios.filter((h) => h.status === 'pendente'),
@@ -180,27 +194,7 @@ export function InicioPage({
     [horarios]
   );
 
-  const metricasPresencaMes = useMemo(() => {
-    const doMes = horarios.filter(
-      (h) => h.data.startsWith(mesAtual) && h.status === 'ocupado'
-    );
-    const concluidas = doMes.filter(
-      (h) => h.presenca_status === 'concluida'
-    ).length;
-    const faltas = doMes.filter((h) => h.presenca_status === 'falta').length;
-    const finalizadas = concluidas + faltas;
-    const taxa =
-      finalizadas > 0 ? Math.round((concluidas / finalizadas) * 100) : null;
-    return { concluidas, faltas, taxa };
-  }, [horarios, mesAtual]);
-
-  const percentualRecebido = useMemo(() => {
-    const previsto = financeiro?.resumo?.previsto_centavos || 0;
-    const recebido = financeiro?.resumo?.recebido_centavos || 0;
-    if (previsto <= 0) return 0;
-    return Math.min(100, Math.round((recebido / previsto) * 100));
-  }, [financeiro]);
-
+  const totalPendencias = pendentes.length + pedidosTroca.length;
   const primeiroNome = usuario.nome.split(' ')[0] || usuario.nome;
   const listaExibida =
     consultasHoje.length > 0 ? consultasHoje : proximasConsultas;
@@ -213,55 +207,66 @@ export function InicioPage({
   return (
     <div>
       {erro && (
-        <div className="alerta-erro" role="alert">
-          {erro}
+        <div
+          className="alerta-erro"
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span>{erro}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              className="btn-neutro"
+              disabled={carregando}
+              onClick={() => carregarPainel(true)}
+            >
+              Tentar novamente
+            </button>
+            <button
+              type="button"
+              className="toast-close"
+              onClick={() => setErro('')}
+              aria-label="Fechar aviso"
+            >
+              ✕
+            </button>
+          </div>
         </div>
       )}
 
-      {/* SAUDAÇÃO + ATALHOS RÁPIDOS */}
-      <section className="home-hero-bar">
+      {/* TOPO ENXUTO: SAUDAÇÃO + 1 AÇÃO PRINCIPAL */}
+      <section className="home-top-strip">
         <div>
           <h2 className="home-greeting">
             {obterSaudacao()}, {primeiroNome}
           </h2>
           <p className="home-summary-line">
             {carregando
-              ? 'Atualizando os indicadores da sua rotina...'
+              ? 'Carregando resumo do seu dia...'
               : consultasHoje.length > 0
-                ? `Você tem ${consultasHoje.length} consulta(s) agendada(s) para hoje e ${pendentes.length} solicitação(ões) pendente(s).`
-                : `Nenhuma consulta marcada para hoje • ${horariosLivresFuturos} horário(s) livre(s) na agenda.`}
+                ? `${consultasHoje.length} consulta(s) agendada(s) para hoje.`
+                : `Nenhuma consulta marcada para hoje • ${horariosLivresFuturos} vaga(s) livre(s) na agenda.`}
           </p>
         </div>
 
-        <div className="cta-group home-hero-actions">
-          <button
-            type="button"
-            className="btn-neutro"
-            disabled={carregando}
-            onClick={() => carregarPainel(true)}
-          >
-            ↻ Atualizar
-          </button>
-          <button
-            type="button"
-            className="btn-outline-royal"
-            onClick={() => onNavegar('financeiro')}
-          >
-            Fechamento do mês
-          </button>
-          <button
-            type="button"
-            className="btn-royal"
-            style={{ width: 'auto', margin: 0 }}
-            onClick={() => onNavegar('agenda')}
-          >
-            Abrir Agenda
-          </button>
-        </div>
+        <button
+          type="button"
+          className="btn-royal"
+          style={{ width: 'auto', margin: 0 }}
+          onClick={() => onNavegar('agenda')}
+        >
+          Abrir Agenda
+        </button>
       </section>
 
-      {/* 4 KPIS EXECUTIVOS CLICÁVEIS */}
-      <section className="finance-kpi-grid">
+      {/* 3 INDICADORES ESSENCIAIS */}
+      <section className="home-kpi-grid-3">
         <button
           type="button"
           className="finance-kpi-card previsto home-kpi-btn"
@@ -271,7 +276,7 @@ export function InicioPage({
           <strong className="finance-kpi-value">{consultasHoje.length}</strong>
           <span className="finance-kpi-sub">
             {consultasHoje.length > 0
-              ? `${confirmadasHoje} confirmada(s) • Ver Agenda ›`
+              ? `${confirmadasHoje} confirmada(s) ›`
               : `${horariosLivresFuturos} vaga(s) livre(s) ›`}
           </span>
         </button>
@@ -279,15 +284,17 @@ export function InicioPage({
         <button
           type="button"
           className={`finance-kpi-card home-kpi-btn ${
-            pendentes.length > 0 ? 'pendente' : ''
+            totalPendencias > 0 ? 'pendente' : ''
           }`}
-          onClick={() => onNavegar('solicitacoes')}
+          onClick={() =>
+            onNavegar(pendentes.length > 0 ? 'solicitacoes' : 'agenda')
+          }
         >
-          <span className="finance-kpi-label">Solicitações</span>
-          <strong className="finance-kpi-value">{pendentes.length}</strong>
+          <span className="finance-kpi-label">Pendências</span>
+          <strong className="finance-kpi-value">{totalPendencias}</strong>
           <span className="finance-kpi-sub">
-            {pendentes.length > 0
-              ? 'Aguardando aprovação ›'
+            {totalPendencias > 0
+              ? 'Solicitações ou trocas ›'
               : 'Nenhuma pendência ›'}
           </span>
         </button>
@@ -305,38 +312,20 @@ export function InicioPage({
             Previsto: {formatarMoeda(financeiro?.resumo?.previsto_centavos)} ›
           </span>
         </button>
-
-        <button
-          type="button"
-          className="finance-kpi-card home-kpi-btn"
-          onClick={() => onNavegar('pacientes')}
-        >
-          <span className="finance-kpi-label">Comparecimento (mês)</span>
-          <strong className="finance-kpi-value">
-            {metricasPresencaMes.taxa !== null
-              ? `${metricasPresencaMes.taxa}%`
-              : '—'}
-          </strong>
-          <span className="finance-kpi-sub">
-            {metricasPresencaMes.concluidas} concluída(s) •{' '}
-            {metricasPresencaMes.faltas} falta(s)
-          </span>
-        </button>
       </section>
 
-      {/* CONTEÚDO PRINCIPAL EM 2 COLUNAS */}
+      {/* CONTEÚDO PRINCIPAL EM 2 BLOCOS LIMPOS */}
       <section className="home-main-grid">
-        {/* COLUNA ESQUERDA: AGENDA DE HOJE / PRÓXIMAS */}
         <div className="card-white" style={{ marginBottom: 0 }}>
           <div className="home-card-header">
             <div className="home-card-header-text">
               <h3 className="section-title" style={{ marginBottom: '4px' }}>
-                {exibindoHoje ? 'Agenda de hoje' : 'Próximas consultas'}
+                {exibindoHoje ? 'Atendimentos de hoje' : 'Próximas consultas'}
               </h3>
               <p className="section-subtitle" style={{ margin: 0 }}>
                 {exibindoHoje
-                  ? 'Acompanhe as sessões previstas para o dia de hoje.'
-                  : 'Nenhuma consulta hoje — exibindo os próximos horários reservados.'}
+                  ? 'Sessões previstas para o dia de hoje.'
+                  : 'Próximos horários já reservados na sua agenda.'}
               </p>
             </div>
 
@@ -345,7 +334,7 @@ export function InicioPage({
               className="private-note-add-btn home-header-link"
               onClick={() => onNavegar('agenda')}
             >
-              Ver agenda completa ›
+              Ver agenda ›
             </button>
           </div>
 
@@ -425,127 +414,80 @@ export function InicioPage({
           )}
         </div>
 
-        {/* COLUNA DIREITA: ATENÇÃO IMEDIATA + PULSO DO MÊS */}
-        <div className="home-side-col">
-          <div className="card-white" style={{ marginBottom: 0 }}>
-            <h3 className="section-title" style={{ marginBottom: '12px' }}>
-              Atenção imediata
-            </h3>
+        <div className="card-white" style={{ marginBottom: 0 }}>
+          <h3 className="section-title" style={{ marginBottom: '12px' }}>
+            Atenção imediata
+          </h3>
 
-            {carregando ? (
-              <div className="empty-state" style={{ padding: '16px' }}>
-                Verificando pendências...
-              </div>
-            ) : !temAlertas ? (
-              <div className="home-all-good">
-                <strong>Tudo em dia!</strong>
-                <span>
-                  Sem solicitações pendentes, pedidos de troca ou cobranças em
-                  aberto agora.
-                </span>
-              </div>
-            ) : (
-              <div className="home-alerts-list">
-                {pendentes.length > 0 && (
-                  <button
-                    type="button"
-                    className="home-alert-item alerta"
-                    onClick={() => onNavegar('solicitacoes')}
-                  >
-                    <div>
-                      <strong>
-                        {pendentes.length} solicitação(ões) pendente(s)
-                      </strong>
-                      <span>Aguardando aprovação ou recusa</span>
-                    </div>
-                    <span>Revisar ›</span>
-                  </button>
-                )}
-
-                {pedidosTroca.length > 0 && (
-                  <button
-                    type="button"
-                    className="home-alert-item perigo"
-                    onClick={() => onNavegar('agenda')}
-                  >
-                    <div>
-                      <strong>
-                        {pedidosTroca.length} pedido(s) de remarcação
-                      </strong>
-                      <span>
-                        Paciente sinalizou que precisa trocar o horário
-                      </span>
-                    </div>
-                    <span>Agenda ›</span>
-                  </button>
-                )}
-
-                {(financeiro?.resumo?.qtd_pendentes || 0) > 0 && (
-                  <button
-                    type="button"
-                    className="home-alert-item"
-                    onClick={() => onNavegar('financeiro')}
-                  >
-                    <div>
-                      <strong>
-                        {formatarMoeda(financeiro?.resumo?.pendente_centavos)} a
-                        receber
-                      </strong>
-                      <span>
-                        {financeiro?.resumo?.qtd_pendentes} sessão(ões) em
-                        aberto neste mês
-                      </span>
-                    </div>
-                    <span>Fechar ›</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="card-white" style={{ marginBottom: 0 }}>
-            <div className="agenda-toolbar" style={{ marginBottom: '12px' }}>
-              <h3 className="section-title" style={{ marginBottom: 0 }}>
-                Pulso do mês
-              </h3>
-              <button
-                type="button"
-                className="private-note-add-btn"
-                onClick={() => onNavegar('financeiro')}
-              >
-                Detalhes ›
-              </button>
+          {carregando ? (
+            <div className="empty-state" style={{ padding: '16px' }}>
+              Verificando pendências...
             </div>
-
-            <div className="home-progress-header">
-              <span>Recebimento mensal</span>
-              <strong className="slot-hora">{percentualRecebido}%</strong>
+          ) : !temAlertas ? (
+            <div className="home-all-good">
+              <strong>Tudo em dia!</strong>
+              <span>
+                Sem solicitações pendentes, pedidos de troca ou cobranças em
+                aberto agora.
+              </span>
             </div>
+          ) : (
+            <div className="home-alerts-list">
+              {pendentes.length > 0 && (
+                <button
+                  type="button"
+                  className="home-alert-item alerta"
+                  onClick={() => onNavegar('solicitacoes')}
+                >
+                  <div>
+                    <strong>
+                      {pendentes.length} solicitação(ões) pendente(s)
+                    </strong>
+                    <span>Aguardando aprovação ou recusa</span>
+                  </div>
+                  <span>Revisar ›</span>
+                </button>
+              )}
 
-            <div className="home-progress-track" aria-hidden="true">
-              <div
-                className="home-progress-fill"
-                style={{ width: `${percentualRecebido}%` }}
-              />
-            </div>
+              {pedidosTroca.length > 0 && (
+                <button
+                  type="button"
+                  className="home-alert-item perigo"
+                  onClick={() => onNavegar('agenda')}
+                >
+                  <div>
+                    <strong>
+                      {pedidosTroca.length} pedido(s) de remarcação
+                    </strong>
+                    <span>
+                      Paciente sinalizou que precisa trocar o horário
+                    </span>
+                  </div>
+                  <span>Agenda ›</span>
+                </button>
+              )}
 
-            <div className="home-mini-stats">
-              <div className="home-mini-stat">
-                <span>Pacientes ativos</span>
-                <strong className="slot-hora">{pacientes.length}</strong>
-              </div>
-              <div className="home-mini-stat">
-                <span>Vagas livres</span>
-                <strong className="slot-hora">{horariosLivresFuturos}</strong>
-              </div>
-              <div className="home-mini-stat">
-                <span>Sessões no mês</span>
-                <strong className="slot-hora">
-                  {financeiro?.resumo?.total_sessoes || 0}
-                </strong>
-              </div>
+              {(financeiro?.resumo?.qtd_pendentes || 0) > 0 && (
+                <button
+                  type="button"
+                  className="home-alert-item"
+                  onClick={() => onNavegar('financeiro')}
+                >
+                  <div>
+                    <strong>
+                      {formatarMoeda(financeiro?.resumo?.pendente_centavos)} a
+                      receber
+                    </strong>
+                    <span>
+                      {financeiro?.resumo?.qtd_pendentes} sessão(ões) em aberto
+                      neste mês
+                    </span>
+                  </div>
+                  <span>Fechar ›</span>
+                </button>
+              )}
             </div>
-          </div>
+          )}
         </div>
       </section>
     </div>

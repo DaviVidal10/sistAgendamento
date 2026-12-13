@@ -283,6 +283,144 @@ class AuthController {
     }
   }
 
+  async atualizarMe(req: Request, res: Response): Promise<Response> {
+    if (!req.usuario) {
+      return res.status(401).json({ message: 'Usuário não autenticado.' });
+    }
+
+    const { nome, email, telefone, senha_atual, nova_senha } = req.body || {};
+
+    const nomeLimpo = typeof nome === 'string' ? nome.trim() : '';
+    const emailLimpo =
+      typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const telefoneLimpo =
+      telefone !== undefined ? String(telefone || '').trim() || null : undefined;
+    const senhaAtualLimpa =
+      typeof senha_atual === 'string' ? senha_atual.trim() : '';
+    const novaSenhaLimpa =
+      typeof nova_senha === 'string' ? nova_senha.trim() : '';
+
+    if (!nomeLimpo || !emailLimpo) {
+      return res
+        .status(400)
+        .json({ message: 'Nome e e-mail são obrigatórios.' });
+    }
+
+    if (novaSenhaLimpa && novaSenhaLimpa.length < 6) {
+      return res
+        .status(400)
+        .json({ message: 'A nova senha deve ter pelo menos 6 caracteres.' });
+    }
+
+    if (novaSenhaLimpa && !senhaAtualLimpa) {
+      return res.status(400).json({
+        message: 'Informe sua senha atual para definir uma nova senha.',
+      });
+    }
+
+    try {
+      const usuario = await Usuario.findOne({
+        where: {
+          id: req.usuario.id,
+          tenant_id: req.usuario.tenant_id,
+          ativo: true,
+        },
+        include: [
+          { model: PerfilUsuario, as: 'perfilUsuario', required: false },
+          {
+            model: Tenant,
+            as: 'tenant',
+            where: { ativo: true },
+            required: true,
+          },
+        ],
+      });
+
+      if (!usuario || !usuario.tenant) {
+        return res.status(404).json({ message: 'Usuário não encontrado.' });
+      }
+
+      const dadosAtualizacao: {
+        nome: string;
+        email: string;
+        telefone?: string | null;
+        senha_hash?: string;
+      } = {
+        nome: nomeLimpo,
+        email: emailLimpo,
+      };
+
+      if (telefoneLimpo !== undefined) {
+        dadosAtualizacao.telefone = telefoneLimpo;
+      }
+
+      if (novaSenhaLimpa) {
+        const senhaValida = await bcrypt.compare(
+          senhaAtualLimpa,
+          usuario.senha_hash
+        );
+        if (!senhaValida) {
+          return res
+            .status(400)
+            .json({ message: 'A senha atual informada está incorreta.' });
+        }
+        dadosAtualizacao.senha_hash = await bcrypt.hash(novaSenhaLimpa, 10);
+      }
+
+      await usuario.update(dadosAtualizacao);
+
+      const perfilNome = usuario.perfilUsuario?.nome || usuario.tipo;
+      const perfilUsuarioId =
+        usuario.perfil_usuario_id ?? (perfilNome === 'admin' ? 1 : 2);
+
+      const novoPayload: TokenPayload = {
+        id: usuario.id,
+        tenant_id: usuario.tenant.id,
+        tenant_slug: usuario.tenant.slug,
+        tenant_tipo: usuario.tenant.tipo,
+        email: usuario.email,
+        nome: usuario.nome,
+        perfil: perfilNome,
+        perfil_usuario_id: perfilUsuarioId,
+        tipo: usuario.tipo,
+      };
+
+      const novoToken = jwt.sign(novoPayload, authConfig.secret, {
+        expiresIn: authConfig.expiresIn,
+      });
+
+      return res.status(200).json({
+        message: novaSenhaLimpa
+          ? 'Perfil e senha atualizados com sucesso.'
+          : 'Dados da conta atualizados com sucesso.',
+        token: novoToken,
+        usuario: {
+          id: usuario.id,
+          tenant_id: usuario.tenant.id,
+          tenant_slug: usuario.tenant.slug,
+          tenant_nome: usuario.tenant.nome,
+          tenant_tipo: usuario.tenant.tipo,
+          nome: usuario.nome,
+          email: usuario.email,
+          telefone: usuario.telefone,
+          tipo: usuario.tipo,
+          perfil: perfilNome,
+          perfil_usuario_id: perfilUsuarioId,
+        },
+      });
+    } catch (error) {
+      if (error instanceof UniqueConstraintError) {
+        return res.status(409).json({
+          message: 'Este e-mail já está em uso por outro usuário desta agenda.',
+        });
+      }
+      console.error('Erro ao atualizar perfil do usuário:', error);
+      return res
+        .status(500)
+        .json({ message: 'Erro ao atualizar dados da conta.' });
+    }
+  }
+
   async obterEspacoPublico(req: Request, res: Response): Promise<Response> {
     const slug = String(req.params.slug || '')
       .trim()

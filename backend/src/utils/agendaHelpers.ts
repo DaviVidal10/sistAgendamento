@@ -225,7 +225,7 @@ export async function obterConfiguracoesClinica(
   const criada = await ConfiguracaoClinica.create(
     {
       tenant_id: tenantId,
-      nome_clinica: 'sistAgendamento',
+      nome_clinica: 'Atendly',
       modelo_cobranca: 'mensal',
       momento_cobranca: 'pos_sessao',
       cobrar_falta: false,

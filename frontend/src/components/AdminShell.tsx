@@ -15,6 +15,8 @@ import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { useTema } from '@/components/ThemeRegistry';
 import { CommandPalette } from '@/components/CommandPalette';
+import { BrandLogo } from '@/components/BrandLogo';
+import { MeuPerfilModal } from '@/components/MeuPerfilModal';
 import type { SecaoAdmin, Usuario } from '@/types';
 
 interface MenuItem {
@@ -31,7 +33,7 @@ const GRUPOS_MENU: Array<{ titulo: string; itens: MenuItem[] }> = [
       {
         id: 'inicio',
         label: 'Início',
-        descricao: 'Visão geral do dia, pendências e pulso do mês',
+        descricao: 'Seus atendimentos do dia e pendências imediatas',
         disponivel: true,
       },
       {
@@ -117,6 +119,7 @@ interface AdminShellProps {
   secaoAtiva: SecaoAdmin;
   onTrocarSecao: (secao: SecaoAdmin) => void;
   onSelecionarPaciente?: (nomePaciente: string) => void;
+  onPerfilAtualizado?: (usuarioAtualizado: Usuario) => void;
   pendentesCount?: number;
   children: ReactNode;
 }
@@ -127,12 +130,14 @@ export function AdminShell({
   secaoAtiva,
   onTrocarSecao,
   onSelecionarPaciente,
+  onPerfilAtualizado,
   pendentesCount = 0,
   children,
 }: AdminShellProps) {
   const { modo, alternarTema } = useTema();
   const [menuMobileAberto, setMenuMobileAberto] = useState(false);
   const [buscaRapidaAberta, setBuscaRapidaAberta] = useState(false);
+  const [perfilAberto, setPerfilAberto] = useState(false);
 
   const itemAtual =
     TODOS_ITENS_MENU.find((item) => item.id === secaoAtiva) ||
@@ -180,18 +185,7 @@ export function AdminShell({
 
         <div className="admin-mobile-brand">
           <span className="shell-logo-mark small" aria-hidden="true">
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-            </svg>
+            <BrandLogo size={15} />
           </span>
           <strong>{itemAtual.label}</strong>
         </div>
@@ -240,29 +234,21 @@ export function AdminShell({
 
       <aside className={`admin-sidebar ${menuMobileAberto ? 'aberta' : ''}`}>
         <div className="shell-brand">
-          <div className="shell-logo-mark" aria-hidden="true">
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-            </svg>
-          </div>
+          <button
+            type="button"
+            className="shell-brand-btn"
+            onClick={() => selecionarSecao('inicio')}
+            title="Ir para o Início"
+            aria-label="Ir para o Início"
+          >
+            <div className="shell-logo-mark" aria-hidden="true">
+              <BrandLogo size={19} />
+            </div>
 
-          <div className="shell-brand-text">
-            <strong>{usuario.tenant_nome || 'sistAgendamento'}</strong>
-            <span>
-              {usuario.tenant_tipo === 'clinica'
-                ? 'Painel da Clínica'
-                : 'Agenda Profissional'}
-            </span>
-          </div>
+            <div className="shell-brand-text">
+              <strong>{usuario.tenant_nome || 'Atendly'}</strong>
+            </div>
+          </button>
 
           <button
             type="button"
@@ -312,7 +298,16 @@ export function AdminShell({
         </nav>
 
         <div className="shell-footer">
-          <div className="shell-user-card">
+          <button
+            type="button"
+            className="shell-user-card shell-user-card-btn"
+            onClick={() => {
+              setMenuMobileAberto(false);
+              setPerfilAberto(true);
+            }}
+            title="Editar minha conta e senha"
+            aria-label="Editar minha conta e senha"
+          >
             <div className="shell-avatar">
               {usuario.nome.charAt(0).toUpperCase()}
             </div>
@@ -321,7 +316,11 @@ export function AdminShell({
               <strong>{usuario.nome}</strong>
               <span>{usuario.email}</span>
             </div>
-          </div>
+
+            <span className="shell-user-chevron" aria-hidden="true">
+              ›
+            </span>
+          </button>
 
           <button type="button" className="shell-logout-btn" onClick={onSair}>
             <LogoutOutlinedIcon sx={{ fontSize: 17 }} />
@@ -386,6 +385,15 @@ export function AdminShell({
         onNavegar={selecionarSecao}
         onSelecionarPaciente={handleSelecionarPaciente}
         onSair={onSair}
+      />
+
+      <MeuPerfilModal
+        aberto={perfilAberto}
+        usuario={usuario}
+        onFechar={() => setPerfilAberto(false)}
+        onPerfilAtualizado={(usuarioAtualizado) =>
+          onPerfilAtualizado?.(usuarioAtualizado)
+        }
       />
     </div>
   );

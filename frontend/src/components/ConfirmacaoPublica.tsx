@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { BrandLogo } from '@/components/BrandLogo';
 import type { SessaoConfirmacaoPublica, StatusConfirmacao } from '@/types';
 
 const DIAS_SEMANA = [
@@ -121,21 +122,10 @@ export function ConfirmacaoPublica({ token }: { token: string }) {
       <div className="auth-card" style={{ maxWidth: '460px' }}>
         <div className="auth-brand">
           <div className="shell-logo-mark" aria-hidden="true">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-            </svg>
+            <BrandLogo size={20} />
           </div>
           <div>
-            <h1>{sessao?.espaco_nome || 'sistAgendamento'}</h1>
+            <h1>{sessao?.espaco_nome || 'Atendly'}</h1>
             <span>Confirmação de Consulta</span>
           </div>
         </div>

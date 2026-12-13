@@ -14,6 +14,7 @@ import { ServicosPage } from '@/components/ServicosPage';
 import { FinanceiroPage } from '@/components/FinanceiroPage';
 import { ConfiguracoesPage } from '@/components/ConfiguracoesPage';
 import { ClienteDashboard } from '@/components/ClienteDashboard';
+import { BrandLogo } from '@/components/BrandLogo';
 import { useTema } from '@/components/ThemeRegistry';
 import { api } from '@/lib/api';
 import type { EspacoPublico, SecaoAdmin, TipoTenant, Usuario } from '@/types';
@@ -134,6 +135,10 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
     });
   }
 
+  function atualizarPerfilLocal(usuarioAtualizado: Usuario) {
+    setUsuario(usuarioAtualizado);
+  }
+
   function trocarSecao(novaSecao: SecaoAdmin) {
     if (novaSecao !== 'pacientes') {
       setBuscaPaciente('');
@@ -188,6 +193,7 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
         secaoAtiva={secaoAdmin}
         onTrocarSecao={trocarSecao}
         onSelecionarPaciente={abrirPacientePelaBusca}
+        onPerfilAtualizado={atualizarPerfilLocal}
         pendentesCount={pendentesCount}
       >
         {secaoAdmin === 'inicio' ? (
@@ -229,21 +235,10 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
         <div className="client-topbar-inner">
           <div className="client-brand">
             <div className="shell-logo-mark small" aria-hidden="true">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-              </svg>
+              <BrandLogo size={15} />
             </div>
             <div>
-              <strong>{usuario.tenant_nome || 'sistAgendamento'}</strong>
+              <strong>{usuario.tenant_nome || 'Atendly'}</strong>
               <span>Área do Paciente</span>
             </div>
           </div>

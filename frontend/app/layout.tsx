@@ -3,11 +3,11 @@ import './globals.css';
 import { ThemeRegistry } from '@/components/ThemeRegistry';
 
 export const metadata: Metadata = {
-  title: 'sistAgendamento | Agenda Profissional',
+  title: 'Atendly',
   description:
-    'Sistema de agendamento de consultas, gestão de pacientes, serviços e financeiro para profissionais autônomos e clínicas.',
+    'Atendly — agendamento de consultas, gestão de pacientes, serviços e fechamento mensal para profissionais autônomos e clínicas.',
   icons: {
-    icon: '/favicon.svg',
+    icon: '/favicon.svg?v=atendly',
   },
 };
 
