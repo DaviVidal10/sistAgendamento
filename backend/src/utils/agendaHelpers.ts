@@ -104,11 +104,21 @@ export function ehHorarioEncerrado(
   return minutosAteInicioHorario(dataSQL, horaInicio) <= 0;
 }
 
+export function formatarAntecedenciaPTBR(minutos: number): string {
+  if (minutos <= 0) return 'sem antecedência mínima';
+  if (minutos % 60 === 0) {
+    const horas = minutos / 60;
+    return horas === 1 ? '1 hora' : `${horas} horas`;
+  }
+  return `${minutos} minutos`;
+}
+
 export function dentroDaAntecedenciaMinima(
   dataSQL: string,
   horaInicio: string,
   antecedenciaMinutos = ANTECEDENCIA_MINIMA_CLIENTE_MINUTOS
 ): boolean {
+  if (antecedenciaMinutos <= 0) return false;
   return minutosAteInicioHorario(dataSQL, horaInicio) < antecedenciaMinutos;
 }
 
@@ -229,6 +239,7 @@ export async function obterConfiguracoesClinica(
       modelo_cobranca: 'mensal',
       momento_cobranca: 'pos_sessao',
       cobrar_falta: false,
+      antecedencia_minima_minutos: ANTECEDENCIA_MINIMA_CLIENTE_MINUTOS,
       mensagem_fechamento: MENSAGEM_FECHAMENTO_PADRAO,
     },
     { transaction }

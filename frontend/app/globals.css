@@ -3881,3 +3881,58 @@ body {
   background: #1c2840;
   border-color: #334155;
 }
+
+/* ================= CAMPO DE LINK PERSONALIZADO (SLUG) ================= */
+.slug-input-group {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  background: #f9fafb;
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.slug-input-group:focus-within {
+  border-color: var(--azul-royal);
+  background: #ffffff;
+}
+
+.slug-prefix {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px 0 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--texto-suave);
+  background: var(--cinza-item);
+  border-right: 1px solid var(--borda-suave);
+  white-space: nowrap;
+}
+
+.slug-input {
+  flex: 1;
+  min-width: 120px;
+  border: none;
+  background: transparent;
+  padding: 9px 12px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--texto-escuro);
+  outline: none;
+}
+
+[data-theme='dark'] .slug-input-group {
+  background: #0f172a;
+  border-color: #293548;
+}
+
+[data-theme='dark'] .slug-input-group:focus-within {
+  background: #111c33;
+  border-color: var(--azul-royal);
+}
+
+[data-theme='dark'] .slug-prefix {
+  background: #162033;
+  border-right-color: var(--borda-suave);
+}

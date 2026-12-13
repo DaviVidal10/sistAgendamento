@@ -32,10 +32,22 @@ export function ehHorarioDisponivelParaAdmin(h: HorarioAgenda): boolean {
   return h.status === 'livre' && !ehHorarioPassadoLocal(h.data, h.hora_inicio);
 }
 
-export function ehHorarioDisponivelParaPaciente(h: HorarioAgenda): boolean {
-  return (
-    h.status === 'livre' &&
-    minutosAteInicioLocal(h.data, h.hora_inicio) >=
-      ANTECEDENCIA_MINIMA_CLIENTE_MINUTOS
-  );
+export function ehHorarioDisponivelParaPaciente(
+  h: HorarioAgenda,
+  antecedenciaMinutos = ANTECEDENCIA_MINIMA_CLIENTE_MINUTOS
+): boolean {
+  if (h.status !== 'livre') return false;
+  const minutosRestantes = minutosAteInicioLocal(h.data, h.hora_inicio);
+  if (minutosRestantes <= 0) return false;
+  if (antecedenciaMinutos <= 0) return true;
+  return minutosRestantes >= antecedenciaMinutos;
+}
+
+export function formatarAntecedencia(minutos: number): string {
+  if (minutos <= 0) return 'sem antecedência mínima';
+  if (minutos % 60 === 0) {
+    const horas = minutos / 60;
+    return horas === 1 ? '1h' : `${horas}h`;
+  }
+  return `${minutos} min`;
 }

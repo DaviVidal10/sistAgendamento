@@ -2,9 +2,14 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
-import { ehHorarioDisponivelParaPaciente } from '@/lib/agendaTempo';
+import {
+  ANTECEDENCIA_MINIMA_CLIENTE_MINUTOS,
+  ehHorarioDisponivelParaPaciente,
+  formatarAntecedencia,
+} from '@/lib/agendaTempo';
 import type {
   AgendamentoCliente,
+  ConfiguracaoPublicaAgenda,
   HorarioAgenda,
   Servico,
   StatusConfirmacao,
@@ -62,6 +67,9 @@ export function ClienteDashboard() {
   const [horarios, setHorarios] = useState<HorarioAgenda[]>([]);
   const [meusAgendamentos, setMeusAgendamentos] = useState<AgendamentoCliente[]>([]);
   const [servicos, setServicos] = useState<Servico[]>([]);
+  const [antecedenciaMinima, setAntecedenciaMinima] = useState(
+    ANTECEDENCIA_MINIMA_CLIENTE_MINUTOS
+  );
   const [servicoSelecionadoId, setServicoSelecionadoId] = useState('');
   const [carregando, setCarregando] = useState(true);
   const [enviandoId, setEnviandoId] = useState<string | null>(null);
@@ -90,14 +98,24 @@ export function ClienteDashboard() {
   async function carregarDados(exibirLoading = false) {
     if (exibirLoading) setCarregando(true);
     try {
-      const [listaHorarios, listaMeus, listaServicos] = await Promise.all([
-        api<HorarioAgenda[]>('/agenda/horarios'),
-        api<AgendamentoCliente[]>('/agenda/meus-agendamentos'),
-        api<Servico[]>('/agenda/servicos'),
-      ]);
+      const [listaHorarios, listaMeus, listaServicos, regrasPublicas] =
+        await Promise.all([
+          api<HorarioAgenda[]>('/agenda/horarios'),
+          api<AgendamentoCliente[]>('/agenda/meus-agendamentos'),
+          api<Servico[]>('/agenda/servicos'),
+          api<ConfiguracaoPublicaAgenda>('/agenda/configuracoes/publica').catch(
+            () => null
+          ),
+        ]);
       setHorarios(listaHorarios);
       setMeusAgendamentos(listaMeus);
       setServicos(listaServicos);
+      if (
+        regrasPublicas &&
+        typeof regrasPublicas.antecedencia_minima_minutos === 'number'
+      ) {
+        setAntecedenciaMinima(regrasPublicas.antecedencia_minima_minutos);
+      }
     } catch (err) {
       mostrarFeedback(err instanceof Error ? err.message : 'Erro ao carregar.', true);
     } finally {
@@ -137,12 +155,12 @@ export function ClienteDashboard() {
 
   const livresPorData = useMemo(() => {
     return horarios.reduce<Record<string, HorarioAgenda[]>>((acc, h) => {
-      if (!ehHorarioDisponivelParaPaciente(h)) return acc;
+      if (!ehHorarioDisponivelParaPaciente(h, antecedenciaMinima)) return acc;
       if (!acc[h.data]) acc[h.data] = [];
       acc[h.data].push(h);
       return acc;
     }, {});
-  }, [horarios]);
+  }, [horarios, antecedenciaMinima]);
 
   const horariosLivresDoDia = useMemo(() => {
     return (livresPorData[dataSelecionada] || [])
@@ -312,7 +330,9 @@ export function ClienteDashboard() {
         <div className="card-white client-calendar-card">
           <div className="section-title">Escolher data</div>
           <p className="section-subtitle">
-            Dias com ponto verde possuem horários livres (solicitações com pelo menos 2h de antecedência).
+            {antecedenciaMinima > 0
+              ? `Dias com ponto verde possuem horários livres (solicitações com pelo menos ${formatarAntecedencia(antecedenciaMinima)} de antecedência).`
+              : 'Dias com ponto verde possuem horários livres para solicitação.'}
           </p>
 
           <div className="cal-month-bar">
@@ -414,8 +434,8 @@ export function ClienteDashboard() {
               </div>
             ) : horariosLivresDoDia.length === 0 ? (
               <div className="empty-state">
-                {dataSelecionada === hoje
-                  ? 'Nenhum horário disponível para hoje (solicitações exigem pelo menos 2h de antecedência). Escolha outro dia com ponto verde.'
+                {dataSelecionada === hoje && antecedenciaMinima > 0
+                  ? `Nenhum horário disponível para hoje (solicitações exigem pelo menos ${formatarAntecedencia(antecedenciaMinima)} de antecedência). Escolha outro dia com ponto verde.`
                   : 'Nenhum horário disponível nesta data. Escolha outro dia com ponto verde no calendário.'}
               </div>
             ) : (

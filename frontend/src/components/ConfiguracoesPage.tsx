@@ -17,8 +17,30 @@ const VARIAVEIS_TEMPLATE = [
   { token: '{pix}', label: 'Chave Pix' },
 ];
 
+const OPCOES_ANTECEDENCIA = [
+  { minutos: 0, label: 'Sem limite' },
+  { minutos: 30, label: '30 min' },
+  { minutos: 60, label: '1 hora' },
+  { minutos: 120, label: '2 horas' },
+  { minutos: 240, label: '4 horas' },
+  { minutos: 1440, label: '24 horas' },
+];
+
+function sanitizarSlugDigitado(valor: string): string {
+  return valor
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-');
+}
+
 interface ConfiguracoesPageProps {
-  onIdentidadeAtualizada?: (novoNome: string, novoTipo: TipoTenant) => void;
+  onIdentidadeAtualizada?: (
+    novoNome: string,
+    novoTipo: TipoTenant,
+    novoSlug?: string
+  ) => void;
 }
 
 export function ConfiguracoesPage({
@@ -34,6 +56,7 @@ export function ConfiguracoesPage({
   const [modeloCobranca, setModeloCobranca] = useState<'mensal' | 'por_sessao'>('mensal');
   const [momentoCobranca, setMomentoCobranca] = useState<'pos_sessao' | 'agendamento'>('pos_sessao');
   const [cobrarFalta, setCobrarFalta] = useState(false);
+  const [antecedenciaMinima, setAntecedenciaMinima] = useState(120);
   const [chavePix, setChavePix] = useState('');
   const [mensagemFechamento, setMensagemFechamento] = useState(MENSAGEM_FECHAMENTO_PADRAO);
 
@@ -60,6 +83,11 @@ export function ConfiguracoesPage({
       setModeloCobranca(cfg.modelo_cobranca || 'mensal');
       setMomentoCobranca(cfg.momento_cobranca || 'pos_sessao');
       setCobrarFalta(Boolean(cfg.cobrar_falta));
+      setAntecedenciaMinima(
+        typeof cfg.antecedencia_minima_minutos === 'number'
+          ? cfg.antecedencia_minima_minutos
+          : 120
+      );
       setChavePix(cfg.chave_pix || '');
       setMensagemFechamento(cfg.mensagem_fechamento || MENSAGEM_FECHAMENTO_PADRAO);
     } catch (err) {
@@ -84,10 +112,12 @@ export function ConfiguracoesPage({
     });
   }, [mensagemFechamento, chavePix]);
 
-  const linkPublicoAgenda =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/agenda/${tenantSlug}`
-      : `/agenda/${tenantSlug}`;
+  const slugLimpo = tenantSlug.replace(/^-|-$/g, '') || 'padrao';
+  const origemSite =
+    typeof window !== 'undefined' ? window.location.origin : '';
+  const linkPublicoAgenda = origemSite
+    ? `${origemSite}/agenda/${slugLimpo}`
+    : `/agenda/${slugLimpo}`;
 
   async function handleCopiarLinkAgenda() {
     try {
@@ -111,24 +141,43 @@ export function ConfiguracoesPage({
       return;
     }
 
+    const slugFinal = tenantSlug.replace(/^-|-$/g, '');
+    if (slugFinal.length < 3) {
+      mostrarFeedback(
+        'O link personalizado precisa ter pelo menos 3 caracteres (ex.: eliane-arruda).',
+        true
+      );
+      return;
+    }
+
     setSalvando(true);
     try {
       const res = await api<{
         message?: string;
+        token?: string;
         configuracoes?: ConfiguracaoClinica;
       }>('/agenda/configuracoes', {
         method: 'PATCH',
         body: JSON.stringify({
           nome_clinica: nomeClinica.trim(),
           tenant_tipo: tenantTipo,
+          tenant_slug: slugFinal,
           modelo_cobranca: modeloCobranca,
           momento_cobranca: momentoCobranca,
           cobrar_falta: cobrarFalta,
+          antecedencia_minima_minutos: antecedenciaMinima,
           chave_pix: chavePix.trim() || null,
           mensagem_fechamento: mensagemFechamento.trim() || MENSAGEM_FECHAMENTO_PADRAO,
         }),
       });
-      onIdentidadeAtualizada?.(nomeClinica.trim(), tenantTipo);
+
+      if (res.token) {
+        localStorage.setItem('token', res.token);
+      }
+
+      const slugConfirmado = res.configuracoes?.tenant_slug || slugFinal;
+      setTenantSlug(slugConfirmado);
+      onIdentidadeAtualizada?.(nomeClinica.trim(), tenantTipo, slugConfirmado);
       mostrarFeedback(res.message || 'Configurações salvas com sucesso.');
     } catch (err) {
       mostrarFeedback(err instanceof Error ? err.message : 'Erro ao salvar.', true);
@@ -203,7 +252,7 @@ export function ConfiguracoesPage({
           <div className="config-rule-item">
             <div className="config-rule-info">
               <strong>Perfil de atuação</strong>
-              <p>Adapta a linguagem do painel para atendimento individual independente ou operação de clínica.</p>
+              <p>Adapta o painel para atendimento individual independente ou operação de clínica.</p>
             </div>
             <div className="preset-chips" style={{ margin: 0, flexWrap: 'wrap' }}>
               <button
@@ -223,10 +272,33 @@ export function ConfiguracoesPage({
             </div>
           </div>
 
-          <div className="config-rule-item">
-            <div className="config-rule-info">
-              <strong>Link direto da sua agenda</strong>
-              <p style={{ wordBreak: 'break-all' }}>{linkPublicoAgenda}</p>
+          <div className="config-rule-item" style={{ alignItems: 'flex-end' }}>
+            <div className="config-rule-info" style={{ flex: 1 }}>
+              <label className="label-clean" htmlFor="cfg-slug" style={{ display: 'block', marginBottom: '4px' }}>
+                Link direto da sua agenda
+              </label>
+              <div className="slug-input-group">
+                <span className="slug-prefix">
+                  {origemSite ? `${origemSite}/agenda/` : '/agenda/'}
+                </span>
+                <input
+                  id="cfg-slug"
+                  name="tenantSlug"
+                  className="slug-input"
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={60}
+                  placeholder="ex: eliane-arruda"
+                  value={tenantSlug}
+                  onChange={(e) =>
+                    setTenantSlug(sanitizarSlugDigitado(e.target.value))
+                  }
+                />
+              </div>
+              <p style={{ marginTop: '6px' }}>
+                Use apenas letras minúsculas, números e hífen. Compartilhe este link com seus pacientes.
+              </p>
             </div>
             <button
               type="button"
@@ -242,14 +314,33 @@ export function ConfiguracoesPage({
       <section className="card-white">
         <div className="agenda-toolbar" style={{ marginBottom: '14px' }}>
           <div>
-            <h3 className="section-title">Regras financeiras da agenda</h3>
+            <h3 className="section-title">Regras da agenda e financeiro</h3>
             <p className="section-subtitle">
-              Adapte o comportamento do Financeiro à sua rotina de atendimento.
+              Adapte a antecedência de solicitação e o comportamento do Financeiro à sua rotina.
             </p>
           </div>
         </div>
 
         <div className="config-rule-list">
+          <div className="config-rule-item">
+            <div className="config-rule-info">
+              <strong>Antecedência mínima para pacientes</strong>
+              <p>Define quanto tempo antes do início um paciente pode solicitar uma vaga livre (você continua podendo encaixar até a hora da consulta).</p>
+            </div>
+            <div className="preset-chips" style={{ margin: 0, flexWrap: 'wrap' }}>
+              {OPCOES_ANTECEDENCIA.map((op) => (
+                <button
+                  type="button"
+                  key={op.minutos}
+                  className={`preset-chip ${antecedenciaMinima === op.minutos ? 'ativo' : ''}`}
+                  onClick={() => setAntecedenciaMinima(op.minutos)}
+                >
+                  {op.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="config-rule-item">
             <div className="config-rule-info">
               <strong>Modelo de cobrança padrão</strong>

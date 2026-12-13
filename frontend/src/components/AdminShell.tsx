@@ -247,6 +247,7 @@ export function AdminShell({
 
             <div className="shell-brand-text">
               <strong>{usuario.tenant_nome || 'Atendly'}</strong>
+              <span>Agendamentos</span>
             </div>
           </button>
 

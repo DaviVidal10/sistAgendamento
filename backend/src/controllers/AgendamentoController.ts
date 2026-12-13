@@ -6,6 +6,8 @@ import {
   dentroDaAntecedenciaMinima,
   ehHorarioEncerrado,
   encerrarHorariosExpirados,
+  formatarAntecedenciaPTBR,
+  obterConfiguracoesClinica,
   UUID_REGEX,
   validarServicoOpcional,
 } from '../utils/agendaHelpers';
@@ -78,17 +80,25 @@ class AgendamentoController {
         });
       }
 
+      const configClinica = await obterConfiguracoesClinica(
+        tenantId,
+        transaction
+      );
+      const antecedenciaMinima =
+        configClinica.antecedencia_minima_minutos ??
+        ANTECEDENCIA_MINIMA_CLIENTE_MINUTOS;
+
       if (
+        antecedenciaMinima > 0 &&
         dentroDaAntecedenciaMinima(
           horario.data,
           horario.hora_inicio,
-          ANTECEDENCIA_MINIMA_CLIENTE_MINUTOS
+          antecedenciaMinima
         )
       ) {
         await transaction.rollback();
         return res.status(400).json({
-          message:
-            'Solicitações pelo paciente exigem pelo menos 2 horas de antecedência.',
+          message: `Solicitações pelo paciente exigem pelo menos ${formatarAntecedenciaPTBR(antecedenciaMinima)} de antecedência.`,
         });
       }
 

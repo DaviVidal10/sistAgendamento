@@ -118,13 +118,18 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
     setUsuario(null);
   }
 
-  function atualizarIdentidadeLocal(novoNome: string, novoTipo: TipoTenant) {
+  function atualizarIdentidadeLocal(
+    novoNome: string,
+    novoTipo: TipoTenant,
+    novoSlug?: string
+  ) {
     setUsuario((atual) => {
       if (!atual) return atual;
       const atualizado: Usuario = {
         ...atual,
         tenant_nome: novoNome,
         tenant_tipo: novoTipo,
+        ...(novoSlug ? { tenant_slug: novoSlug } : {}),
       };
       try {
         localStorage.setItem('usuario', JSON.stringify(atualizado));

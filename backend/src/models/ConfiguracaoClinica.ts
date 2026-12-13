@@ -14,6 +14,7 @@ export interface ConfiguracaoClinicaAttributes {
   modelo_cobranca: ModeloCobranca;
   momento_cobranca: MomentoCobranca;
   cobrar_falta: boolean;
+  antecedencia_minima_minutos: number;
   chave_pix: string | null;
   mensagem_fechamento: string;
   atualizado_em: Date;
@@ -27,6 +28,7 @@ export type ConfiguracaoClinicaCreationAttributes = Optional<
   | 'modelo_cobranca'
   | 'momento_cobranca'
   | 'cobrar_falta'
+  | 'antecedencia_minima_minutos'
   | 'chave_pix'
   | 'mensagem_fechamento'
   | 'atualizado_em'
@@ -45,6 +47,7 @@ class ConfiguracaoClinica
   declare modelo_cobranca: ModeloCobranca;
   declare momento_cobranca: MomentoCobranca;
   declare cobrar_falta: boolean;
+  declare antecedencia_minima_minutos: number;
   declare chave_pix: string | null;
   declare mensagem_fechamento: string;
   declare atualizado_em: Date;
@@ -89,6 +92,11 @@ ConfiguracaoClinica.init(
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: false,
+    },
+    antecedencia_minima_minutos: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 120,
     },
     chave_pix: {
       type: DataTypes.STRING(180),

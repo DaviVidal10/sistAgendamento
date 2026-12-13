@@ -156,9 +156,17 @@ export interface ConfiguracaoClinica {
   modelo_cobranca: 'mensal' | 'por_sessao';
   momento_cobranca: 'pos_sessao' | 'agendamento';
   cobrar_falta: boolean;
+  antecedencia_minima_minutos?: number;
   chave_pix: string | null;
   mensagem_fechamento: string;
   atualizado_em?: string;
+}
+
+export interface ConfiguracaoPublicaAgenda {
+  nome_clinica: string;
+  antecedencia_minima_minutos: number;
+  tenant_slug: string;
+  tenant_tipo: TipoTenant;
 }
 
 export interface FinanceiroLancamento {
