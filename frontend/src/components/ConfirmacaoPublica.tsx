@@ -135,7 +135,7 @@ export function ConfirmacaoPublica({ token }: { token: string }) {
             </svg>
           </div>
           <div>
-            <h1>sistAgendamento</h1>
+            <h1>{sessao?.espaco_nome || 'sistAgendamento'}</h1>
             <span>Confirmação de Consulta</span>
           </div>
         </div>

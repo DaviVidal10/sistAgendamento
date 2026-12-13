@@ -1,4 +1,5 @@
 import sequelize from '../config/database';
+import Tenant from './Tenant';
 import PerfilUsuario from './PerfilUsuario';
 import Usuario from './Usuario';
 import Servico from './Servico';
@@ -7,6 +8,7 @@ import Agendamento from './Agendamento';
 import ConfiguracaoClinica from './ConfiguracaoClinica';
 
 const models = {
+  Tenant,
   PerfilUsuario,
   Usuario,
   Servico,
@@ -23,6 +25,7 @@ Object.values(models).forEach((model) => {
 
 export {
   sequelize,
+  Tenant,
   PerfilUsuario,
   Usuario,
   Servico,

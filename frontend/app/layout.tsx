@@ -3,9 +3,9 @@ import './globals.css';
 import { ThemeRegistry } from '@/components/ThemeRegistry';
 
 export const metadata: Metadata = {
-  title: 'sistAgendamento | Painel Clínico',
+  title: 'sistAgendamento | Agenda Profissional',
   description:
-    'Sistema de agendamento de consultas, gestão de pacientes, serviços e financeiro.',
+    'Sistema de agendamento de consultas, gestão de pacientes, serviços e financeiro para profissionais autônomos e clínicas.',
   icons: {
     icon: '/favicon.svg',
   },

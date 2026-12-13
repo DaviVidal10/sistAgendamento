@@ -4,14 +4,19 @@ import { FormEvent, useState } from 'react';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { api } from '@/lib/api';
-import type { Usuario } from '@/types';
+import type { EspacoPublico, Usuario } from '@/types';
 
 interface LoginProps {
   onLoginSucesso: (usuario: Usuario) => void;
   avisoInicial?: string;
+  espacoPublico?: EspacoPublico | null;
 }
 
-export function Login({ onLoginSucesso, avisoInicial = '' }: LoginProps) {
+export function Login({
+  onLoginSucesso,
+  avisoInicial = '',
+  espacoPublico = null,
+}: LoginProps) {
   const [modoCadastro, setModoCadastro] = useState(false);
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
@@ -35,6 +40,9 @@ export function Login({ onLoginSucesso, avisoInicial = '' }: LoginProps) {
             nome: nome.trim(),
             email: email.trim().toLowerCase(),
             senha: senha.trim(),
+            ...(espacoPublico?.slug
+              ? { tenant_slug: espacoPublico.slug }
+              : {}),
           }),
         });
         setAviso('Conta de paciente criada! Faça login abaixo.');
@@ -49,6 +57,9 @@ export function Login({ onLoginSucesso, avisoInicial = '' }: LoginProps) {
             body: JSON.stringify({
               email: email.trim().toLowerCase(),
               senha: senha.trim(),
+              ...(espacoPublico?.slug
+                ? { tenant_slug: espacoPublico.slug }
+                : {}),
             }),
           }
         );
@@ -89,8 +100,14 @@ export function Login({ onLoginSucesso, avisoInicial = '' }: LoginProps) {
             </svg>
           </div>
           <div>
-            <h1>sistAgendamento</h1>
-            <span>Painel Clínico</span>
+            <h1>{espacoPublico?.nome || 'sistAgendamento'}</h1>
+            <span>
+              {espacoPublico
+                ? espacoPublico.tipo === 'clinica'
+                  ? 'Agenda da Clínica'
+                  : 'Agenda Profissional'
+                : 'Gestão de Atendimentos'}
+            </span>
           </div>
         </div>
 

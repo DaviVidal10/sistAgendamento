@@ -9,6 +9,7 @@ export const MENSAGEM_FECHAMENTO_PADRAO =
 
 export interface ConfiguracaoClinicaAttributes {
   id: number;
+  tenant_id: number;
   nome_clinica: string;
   modelo_cobranca: ModeloCobranca;
   momento_cobranca: MomentoCobranca;
@@ -21,6 +22,7 @@ export interface ConfiguracaoClinicaAttributes {
 export type ConfiguracaoClinicaCreationAttributes = Optional<
   ConfiguracaoClinicaAttributes,
   | 'id'
+  | 'tenant_id'
   | 'nome_clinica'
   | 'modelo_cobranca'
   | 'momento_cobranca'
@@ -38,6 +40,7 @@ class ConfiguracaoClinica
   implements ConfiguracaoClinicaAttributes
 {
   declare id: number;
+  declare tenant_id: number;
   declare nome_clinica: string;
   declare modelo_cobranca: ModeloCobranca;
   declare momento_cobranca: MomentoCobranca;
@@ -46,8 +49,11 @@ class ConfiguracaoClinica
   declare mensagem_fechamento: string;
   declare atualizado_em: Date;
 
-  static associate(_models: Record<string, any>): void {
-    // Entidade singleton de configuração global da clínica
+  static associate(models: Record<string, any>): void {
+    ConfiguracaoClinica.belongsTo(models.Tenant, {
+      foreignKey: 'tenant_id',
+      as: 'tenant',
+    });
   }
 }
 
@@ -57,6 +63,12 @@ ConfiguracaoClinica.init(
       type: DataTypes.INTEGER,
       autoIncrement: true,
       primaryKey: true,
+    },
+    tenant_id: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 1,
+      unique: true,
     },
     nome_clinica: {
       type: DataTypes.STRING(150),

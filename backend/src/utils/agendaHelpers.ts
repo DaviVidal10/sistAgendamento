@@ -113,6 +113,7 @@ export function dentroDaAntecedenciaMinima(
 }
 
 export async function encerrarHorariosExpirados(
+  tenantId: number,
   transaction?: Transaction
 ): Promise<{ horariosEncerrados: number; solicitacoesEncerradas: number }> {
   const agora = obterAgoraClinica();
@@ -127,6 +128,8 @@ export async function encerrarHorariosExpirados(
          atualizado_em = NOW()
      FROM horarios_disponiveis h
      WHERE a.horario_id = h.id
+       AND a.tenant_id = :tenantId
+       AND h.tenant_id = :tenantId
        AND a.status = 'pendente'
        AND h.status = 'pendente'
        AND (
@@ -135,7 +138,11 @@ export async function encerrarHorariosExpirados(
        )
      RETURNING a.id`,
     {
-      replacements: { hoje: agora.dataSQL, horaAtual: agora.horaSQL },
+      replacements: {
+        tenantId,
+        hoje: agora.dataSQL,
+        horaAtual: agora.horaSQL,
+      },
       type: QueryTypes.SELECT,
       transaction,
     }
@@ -144,14 +151,19 @@ export async function encerrarHorariosExpirados(
   const horarios = await sequelize.query<{ id: number }>(
     `UPDATE horarios_disponiveis
      SET status = 'encerrado'
-     WHERE status IN ('livre', 'pendente')
+     WHERE tenant_id = :tenantId
+       AND status IN ('livre', 'pendente')
        AND (
          data < :hoje::date
          OR (data = :hoje::date AND hora_inicio <= :horaAtual::time)
        )
      RETURNING id`,
     {
-      replacements: { hoje: agora.dataSQL, horaAtual: agora.horaSQL },
+      replacements: {
+        tenantId,
+        hoje: agora.dataSQL,
+        horaAtual: agora.horaSQL,
+      },
       type: QueryTypes.SELECT,
       transaction,
     }
@@ -165,6 +177,7 @@ export async function encerrarHorariosExpirados(
 
 export async function validarServicoOpcional(
   servicoId: unknown,
+  tenantId: number,
   transaction?: Transaction
 ): Promise<
   | { valido: true; id: number | null; valor_centavos: number | null }
@@ -180,7 +193,7 @@ export async function validarServicoOpcional(
   }
 
   const servico = await Servico.findOne({
-    where: { id: idNum, ativo: true },
+    where: { id: idNum, tenant_id: tenantId, ativo: true },
     transaction,
   });
 
@@ -196,9 +209,11 @@ export async function validarServicoOpcional(
 }
 
 export async function obterConfiguracoesClinica(
+  tenantId: number,
   transaction?: Transaction
 ): Promise<ConfiguracaoClinicaAttributes> {
   const existente = await ConfiguracaoClinica.findOne({
+    where: { tenant_id: tenantId },
     order: [['id', 'ASC']],
     transaction,
   });
@@ -209,6 +224,7 @@ export async function obterConfiguracoesClinica(
 
   const criada = await ConfiguracaoClinica.create(
     {
+      tenant_id: tenantId,
       nome_clinica: 'sistAgendamento',
       modelo_cobranca: 'mensal',
       momento_cobranca: 'pos_sessao',

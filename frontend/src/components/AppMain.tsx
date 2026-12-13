@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { Login } from '@/components/Login';
@@ -14,12 +15,22 @@ import { FinanceiroPage } from '@/components/FinanceiroPage';
 import { ConfiguracoesPage } from '@/components/ConfiguracoesPage';
 import { ClienteDashboard } from '@/components/ClienteDashboard';
 import { useTema } from '@/components/ThemeRegistry';
-import type { SecaoAdmin, Usuario } from '@/types';
+import { api } from '@/lib/api';
+import type { EspacoPublico, SecaoAdmin, TipoTenant, Usuario } from '@/types';
 
-export function AppMain() {
+interface AppMainProps {
+  tenantSlugInicial?: string;
+}
+
+export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
   const { modo, alternarTema } = useTema();
   const [hidratado, setHidratado] = useState(false);
   const [usuario, setUsuario] = useState<Usuario | null>(null);
+  const [espacoPublico, setEspacoPublico] = useState<EspacoPublico | null>(null);
+  const [erroEspaco, setErroEspaco] = useState('');
+  const [carregandoEspaco, setCarregandoEspaco] = useState(
+    Boolean(tenantSlugInicial)
+  );
   const [secaoAdmin, setSecaoAdmin] = useState<SecaoAdmin>('inicio');
   const [buscaPaciente, setBuscaPaciente] = useState('');
   const [pendentesCount, setPendentesCount] = useState(0);
@@ -29,7 +40,14 @@ export function AppMain() {
     try {
       const salvo = localStorage.getItem('usuario');
       if (salvo) {
-        setUsuario(JSON.parse(salvo) as Usuario);
+        const parsed = JSON.parse(salvo) as Usuario;
+        if (
+          !tenantSlugInicial ||
+          !parsed.tenant_slug ||
+          parsed.tenant_slug === tenantSlugInicial.trim().toLowerCase()
+        ) {
+          setUsuario(parsed);
+        }
       }
     } catch {
       localStorage.removeItem('usuario');
@@ -52,7 +70,37 @@ export function AppMain() {
     return () => {
       window.removeEventListener('sessao-expirada', handleSessaoExpirada);
     };
-  }, []);
+  }, [tenantSlugInicial]);
+
+  useEffect(() => {
+    if (!tenantSlugInicial) return;
+    let ativo = true;
+    setCarregandoEspaco(true);
+    setErroEspaco('');
+
+    api<EspacoPublico>(
+      `/auth/espaco/${encodeURIComponent(tenantSlugInicial.trim().toLowerCase())}`
+    )
+      .then((dados) => {
+        if (ativo) setEspacoPublico(dados);
+      })
+      .catch((err) => {
+        if (ativo) {
+          setErroEspaco(
+            err instanceof Error
+              ? err.message
+              : 'Agenda profissional não encontrada.'
+          );
+        }
+      })
+      .finally(() => {
+        if (ativo) setCarregandoEspaco(false);
+      });
+
+    return () => {
+      ativo = false;
+    };
+  }, [tenantSlugInicial]);
 
   function entrar(dadosUsuario: Usuario) {
     setAvisoSessao('');
@@ -69,6 +117,23 @@ export function AppMain() {
     setUsuario(null);
   }
 
+  function atualizarIdentidadeLocal(novoNome: string, novoTipo: TipoTenant) {
+    setUsuario((atual) => {
+      if (!atual) return atual;
+      const atualizado: Usuario = {
+        ...atual,
+        tenant_nome: novoNome,
+        tenant_tipo: novoTipo,
+      };
+      try {
+        localStorage.setItem('usuario', JSON.stringify(atualizado));
+      } catch {
+        // ignora restrição de storage
+      }
+      return atualizado;
+    });
+  }
+
   function trocarSecao(novaSecao: SecaoAdmin) {
     if (novaSecao !== 'pacientes') {
       setBuscaPaciente('');
@@ -81,7 +146,7 @@ export function AppMain() {
     setSecaoAdmin('pacientes');
   }
 
-  if (!hidratado) {
+  if (!hidratado || carregandoEspaco) {
     return (
       <div className="auth-wrapper">
         <div className="empty-state">Carregando...</div>
@@ -89,8 +154,30 @@ export function AppMain() {
     );
   }
 
+  if (tenantSlugInicial && erroEspaco && !usuario) {
+    return (
+      <div className="auth-wrapper">
+        <div className="auth-card">
+          <div className="auth-heading">
+            <h2>Agenda não encontrada</h2>
+            <p>{erroEspaco}</p>
+          </div>
+          <Link href="/" className="btn-royal auth-submit" style={{ display: 'block', textAlign: 'center', textDecoration: 'none' }}>
+            Ir para a página inicial
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   if (!usuario) {
-    return <Login onLoginSucesso={entrar} avisoInicial={avisoSessao} />;
+    return (
+      <Login
+        onLoginSucesso={entrar}
+        avisoInicial={avisoSessao}
+        espacoPublico={espacoPublico}
+      />
+    );
   }
 
   if (usuario.tipo === 'admin' || usuario.perfil === 'admin') {
@@ -126,7 +213,9 @@ export function AppMain() {
             onAbrirConfiguracoes={() => trocarSecao('configuracoes')}
           />
         ) : secaoAdmin === 'configuracoes' ? (
-          <ConfiguracoesPage />
+          <ConfiguracoesPage
+            onIdentidadeAtualizada={atualizarIdentidadeLocal}
+          />
         ) : (
           <PacientesPage buscaInicial={buscaPaciente} />
         )}
@@ -154,7 +243,7 @@ export function AppMain() {
               </svg>
             </div>
             <div>
-              <strong>sistAgendamento</strong>
+              <strong>{usuario.tenant_nome || 'sistAgendamento'}</strong>
               <span>Área do Paciente</span>
             </div>
           </div>

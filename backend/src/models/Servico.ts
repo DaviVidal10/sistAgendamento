@@ -3,6 +3,7 @@ import sequelize from '../config/database';
 
 export interface ServicoAttributes {
   id: number;
+  tenant_id: number;
   nome: string;
   descricao: string | null;
   duracao_minutos: number;
@@ -13,7 +14,7 @@ export interface ServicoAttributes {
 
 export type ServicoCreationAttributes = Optional<
   ServicoAttributes,
-  'id' | 'descricao' | 'valor_centavos' | 'ativo' | 'criado_em'
+  'id' | 'tenant_id' | 'descricao' | 'valor_centavos' | 'ativo' | 'criado_em'
 >;
 
 class Servico
@@ -21,6 +22,7 @@ class Servico
   implements ServicoAttributes
 {
   declare id: number;
+  declare tenant_id: number;
   declare nome: string;
   declare descricao: string | null;
   declare duracao_minutos: number;
@@ -29,6 +31,10 @@ class Servico
   declare criado_em: Date;
 
   static associate(models: Record<string, any>): void {
+    Servico.belongsTo(models.Tenant, {
+      foreignKey: 'tenant_id',
+      as: 'tenant',
+    });
     Servico.hasMany(models.Agendamento, {
       foreignKey: 'servico_id',
       as: 'agendamentos',
@@ -42,6 +48,11 @@ Servico.init(
       type: DataTypes.INTEGER,
       autoIncrement: true,
       primaryKey: true,
+    },
+    tenant_id: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 1,
     },
     nome: {
       type: DataTypes.STRING(120),

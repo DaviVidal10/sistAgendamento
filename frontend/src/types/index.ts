@@ -1,4 +1,5 @@
 export type TipoUsuario = 'admin' | 'cliente';
+export type TipoTenant = 'autonomo' | 'clinica';
 export type StatusHorario =
   | 'livre'
   | 'pendente'
@@ -33,12 +34,22 @@ export type SecaoAdmin =
 
 export interface Usuario {
   id: number;
+  tenant_id?: number;
+  tenant_slug?: string;
+  tenant_nome?: string;
+  tenant_tipo?: TipoTenant;
   nome: string;
   email: string;
   tipo: TipoUsuario;
   perfil?: string;
   perfil_usuario_id?: number | null;
   telefone?: string | null;
+}
+
+export interface EspacoPublico {
+  slug: string;
+  nome: string;
+  tipo: TipoTenant;
 }
 
 export interface PacienteResumo {
@@ -133,10 +144,14 @@ export interface SessaoConfirmacaoPublica {
   hora_fim: string;
   status_horario: StatusHorario;
   paciente_nome: string;
+  espaco_nome?: string;
 }
 
 export interface ConfiguracaoClinica {
   id: number;
+  tenant_id?: number;
+  tenant_slug?: string;
+  tenant_tipo?: TipoTenant;
   nome_clinica: string;
   modelo_cobranca: 'mensal' | 'por_sessao';
   momento_cobranca: 'pos_sessao' | 'agendamento';

@@ -16,11 +16,12 @@ import {
 
 class HorarioController {
   async listar(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const ehAdmin =
       req.usuario?.perfil === 'admin' || req.usuario?.tipo === 'admin';
 
     try {
-      await encerrarHorariosExpirados();
+      await encerrarHorariosExpirados(tenantId);
 
       if (ehAdmin) {
         const horarios = await sequelize.query(
@@ -51,12 +52,16 @@ class HorarioController {
             u.nome AS cliente_nome,
             u.telefone AS cliente_telefone
           FROM horarios_disponiveis h
-          LEFT JOIN agendamentos a ON a.horario_id = h.id AND a.status != 'recusado'
-          LEFT JOIN servicos s ON s.id = a.servico_id
-          LEFT JOIN usuarios u ON u.id = a.cliente_id
-          WHERE h.status != 'cancelado'
+          LEFT JOIN agendamentos a ON a.horario_id = h.id AND a.tenant_id = :tenantId AND a.status != 'recusado'
+          LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = :tenantId
+          LEFT JOIN usuarios u ON u.id = a.cliente_id AND u.tenant_id = :tenantId
+          WHERE h.tenant_id = :tenantId
+            AND h.status != 'cancelado'
           ORDER BY h.data ASC, h.hora_inicio ASC`,
-          { type: QueryTypes.SELECT }
+          {
+            replacements: { tenantId },
+            type: QueryTypes.SELECT,
+          }
         );
 
         return res.status(200).json(horarios);
@@ -81,13 +86,14 @@ class HorarioController {
           CASE WHEN a.cliente_id = :usuarioId THEN u.id ELSE NULL END AS cliente_id,
           CASE WHEN a.cliente_id = :usuarioId THEN u.nome ELSE NULL END AS cliente_nome
         FROM horarios_disponiveis h
-        LEFT JOIN agendamentos a ON a.horario_id = h.id AND a.status != 'recusado'
-        LEFT JOIN servicos s ON s.id = a.servico_id
-        LEFT JOIN usuarios u ON u.id = a.cliente_id
-        WHERE h.status NOT IN ('cancelado', 'encerrado')
+        LEFT JOIN agendamentos a ON a.horario_id = h.id AND a.tenant_id = :tenantId AND a.status != 'recusado'
+        LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = :tenantId
+        LEFT JOIN usuarios u ON u.id = a.cliente_id AND u.tenant_id = :tenantId
+        WHERE h.tenant_id = :tenantId
+          AND h.status NOT IN ('cancelado', 'encerrado')
         ORDER BY h.data ASC, h.hora_inicio ASC`,
         {
-          replacements: { usuarioId: req.usuario?.id },
+          replacements: { tenantId, usuarioId: req.usuario?.id },
           type: QueryTypes.SELECT,
         }
       );
@@ -102,6 +108,7 @@ class HorarioController {
   }
 
   async criarDisponibilidade(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const { data, hora_inicio, hora_fim, duracao_minutos } = req.body || {};
 
     if (!data || !hora_inicio || !hora_fim || !duracao_minutos) {
@@ -153,13 +160,19 @@ class HorarioController {
         const conflito = await sequelize.query<{ id: number }>(
           `SELECT id
            FROM horarios_disponiveis
-           WHERE data = :data
+           WHERE tenant_id = :tenantId
+             AND data = :data
              AND status NOT IN ('cancelado', 'encerrado')
              AND hora_inicio < :fim::time
              AND hora_fim > :inicio::time
            LIMIT 1`,
           {
-            replacements: { data, inicio: bloco.inicio, fim: bloco.fim },
+            replacements: {
+              tenantId,
+              data,
+              inicio: bloco.inicio,
+              fim: bloco.fim,
+            },
             type: QueryTypes.SELECT,
             transaction,
           }
@@ -171,14 +184,19 @@ class HorarioController {
         }
 
         const resInsert = await sequelize.query(
-          `INSERT INTO horarios_disponiveis (data, hora_inicio, hora_fim, status)
-           VALUES (:data, :inicio, :fim, 'livre')
-           ON CONFLICT (data, hora_inicio, hora_fim)
+          `INSERT INTO horarios_disponiveis (tenant_id, data, hora_inicio, hora_fim, status)
+           VALUES (:tenantId, :data, :inicio, :fim, 'livre')
+           ON CONFLICT (tenant_id, data, hora_inicio, hora_fim)
            DO UPDATE SET status = 'livre', grupo_recorrencia_id = NULL
            WHERE horarios_disponiveis.status IN ('cancelado', 'encerrado')
            RETURNING *`,
           {
-            replacements: { data, inicio: bloco.inicio, fim: bloco.fim },
+            replacements: {
+              tenantId,
+              data,
+              inicio: bloco.inicio,
+              fim: bloco.fim,
+            },
             type: QueryTypes.SELECT,
             transaction,
           }
@@ -231,6 +249,7 @@ class HorarioController {
     req: Request,
     res: Response
   ): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const {
       data_inicio,
       dias_semana,
@@ -326,13 +345,19 @@ class HorarioController {
           const conflito = await sequelize.query<{ id: number }>(
             `SELECT id
              FROM horarios_disponiveis
-             WHERE data = :data
+             WHERE tenant_id = :tenantId
+               AND data = :data
                AND status NOT IN ('cancelado', 'encerrado')
                AND hora_inicio < :fim::time
                AND hora_fim > :inicio::time
              LIMIT 1`,
             {
-              replacements: { data, inicio: bloco.inicio, fim: bloco.fim },
+              replacements: {
+                tenantId,
+                data,
+                inicio: bloco.inicio,
+                fim: bloco.fim,
+              },
               type: QueryTypes.SELECT,
               transaction,
             }
@@ -344,14 +369,19 @@ class HorarioController {
           }
 
           const resInsert = await sequelize.query<{ id: number }>(
-            `INSERT INTO horarios_disponiveis (data, hora_inicio, hora_fim, status)
-             VALUES (:data, :inicio, :fim, 'livre')
-             ON CONFLICT (data, hora_inicio, hora_fim)
+            `INSERT INTO horarios_disponiveis (tenant_id, data, hora_inicio, hora_fim, status)
+             VALUES (:tenantId, :data, :inicio, :fim, 'livre')
+             ON CONFLICT (tenant_id, data, hora_inicio, hora_fim)
              DO UPDATE SET status = 'livre', grupo_recorrencia_id = NULL
              WHERE horarios_disponiveis.status IN ('cancelado', 'encerrado')
              RETURNING id`,
             {
-              replacements: { data, inicio: bloco.inicio, fim: bloco.fim },
+              replacements: {
+                tenantId,
+                data,
+                inicio: bloco.inicio,
+                fim: bloco.fim,
+              },
               type: QueryTypes.SELECT,
               transaction,
             }
@@ -394,6 +424,7 @@ class HorarioController {
   }
 
   async reservar(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const { horario_id, cliente_id, servico_id, mensagem_admin } =
       req.body || {};
 
@@ -403,12 +434,13 @@ class HorarioController {
         .json({ message: 'Informe horario_id e cliente_id.' });
     }
 
-    await encerrarHorariosExpirados();
+    await encerrarHorariosExpirados(tenantId);
 
     const transaction = await sequelize.transaction();
     try {
       const servicoCheck = await validarServicoOpcional(
         servico_id,
+        tenantId,
         transaction
       );
       if (!servicoCheck.valido) {
@@ -417,9 +449,14 @@ class HorarioController {
       }
 
       const clientes = await sequelize.query<{ id: number; nome: string }>(
-        `SELECT id, nome FROM usuarios WHERE id = :clienteId AND tipo = 'cliente' AND ativo = TRUE`,
+        `SELECT id, nome
+         FROM usuarios
+         WHERE id = :clienteId
+           AND tenant_id = :tenantId
+           AND tipo = 'cliente'
+           AND ativo = TRUE`,
         {
-          replacements: { clienteId: Number(cliente_id) },
+          replacements: { clienteId: Number(cliente_id), tenantId },
           type: QueryTypes.SELECT,
           transaction,
         }
@@ -440,9 +477,10 @@ class HorarioController {
         `SELECT id, TO_CHAR(data, 'YYYY-MM-DD') AS data, hora_inicio, status
          FROM horarios_disponiveis
          WHERE id = :horarioId
+           AND tenant_id = :tenantId
          FOR UPDATE`,
         {
-          replacements: { horarioId: Number(horario_id) },
+          replacements: { horarioId: Number(horario_id), tenantId },
           type: QueryTypes.SELECT,
           transaction,
         }
@@ -473,9 +511,12 @@ class HorarioController {
       }
 
       await sequelize.query(
-        `UPDATE horarios_disponiveis SET status = 'ocupado' WHERE id = :horarioId`,
+        `UPDATE horarios_disponiveis
+         SET status = 'ocupado'
+         WHERE id = :horarioId
+           AND tenant_id = :tenantId`,
         {
-          replacements: { horarioId: Number(horario_id) },
+          replacements: { horarioId: Number(horario_id), tenantId },
           transaction,
         }
       );
@@ -486,11 +527,12 @@ class HorarioController {
           : null;
 
       const agendamentoRes = await sequelize.query(
-        `INSERT INTO agendamentos (horario_id, cliente_id, servico_id, valor_cobrado_centavos, status, mensagem_admin, recorrente)
-         VALUES (:horarioId, :clienteId, :servicoId, :valor, 'aprovado', :observacao, FALSE)
+        `INSERT INTO agendamentos (tenant_id, horario_id, cliente_id, servico_id, valor_cobrado_centavos, status, mensagem_admin, recorrente)
+         VALUES (:tenantId, :horarioId, :clienteId, :servicoId, :valor, 'aprovado', :observacao, FALSE)
          RETURNING *`,
         {
           replacements: {
+            tenantId,
             horarioId: Number(horario_id),
             clienteId: Number(cliente_id),
             servicoId: servicoCheck.id,
@@ -515,6 +557,7 @@ class HorarioController {
   }
 
   async criarRecorrencia(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const {
       cliente_id,
       servico_id,
@@ -599,6 +642,7 @@ class HorarioController {
     try {
       const servicoCheck = await validarServicoOpcional(
         servico_id,
+        tenantId,
         transaction
       );
       if (!servicoCheck.valido) {
@@ -607,9 +651,14 @@ class HorarioController {
       }
 
       const clientes = await sequelize.query<{ id: number; nome: string }>(
-        `SELECT id, nome FROM usuarios WHERE id = :clienteId AND tipo = 'cliente' AND ativo = TRUE`,
+        `SELECT id, nome
+         FROM usuarios
+         WHERE id = :clienteId
+           AND tenant_id = :tenantId
+           AND tipo = 'cliente'
+           AND ativo = TRUE`,
         {
-          replacements: { clienteId: Number(cliente_id) },
+          replacements: { clienteId: Number(cliente_id), tenantId },
           type: QueryTypes.SELECT,
           transaction,
         }
@@ -632,12 +681,14 @@ class HorarioController {
         }>(
           `SELECT id, status, hora_inicio, hora_fim
            FROM horarios_disponiveis
-           WHERE data = :data
+           WHERE tenant_id = :tenantId
+             AND data = :data
              AND status NOT IN ('cancelado', 'encerrado')
              AND hora_inicio < :fim::time
              AND hora_fim > :inicio::time`,
           {
             replacements: {
+              tenantId,
               data: dataFormatada,
               inicio: hora_inicio,
               fim: hora_fim,
@@ -661,14 +712,15 @@ class HorarioController {
         }
 
         const resHorario = await sequelize.query<{ id: number }>(
-          `INSERT INTO horarios_disponiveis (data, hora_inicio, hora_fim, status, grupo_recorrencia_id)
-           VALUES (:data, :inicio, :fim, 'ocupado', :grupoId)
-           ON CONFLICT (data, hora_inicio, hora_fim)
+          `INSERT INTO horarios_disponiveis (tenant_id, data, hora_inicio, hora_fim, status, grupo_recorrencia_id)
+           VALUES (:tenantId, :data, :inicio, :fim, 'ocupado', :grupoId)
+           ON CONFLICT (tenant_id, data, hora_inicio, hora_fim)
            DO UPDATE SET status = 'ocupado', grupo_recorrencia_id = :grupoId
            WHERE horarios_disponiveis.status IN ('livre', 'cancelado', 'encerrado')
            RETURNING id`,
           {
             replacements: {
+              tenantId,
               data: dataFormatada,
               inicio: hora_inicio,
               fim: hora_fim,
@@ -685,10 +737,11 @@ class HorarioController {
         }
 
         await sequelize.query(
-          `INSERT INTO agendamentos (horario_id, cliente_id, servico_id, valor_cobrado_centavos, status, mensagem_admin, recorrente)
-           VALUES (:horarioId, :clienteId, :servicoId, :valor, 'aprovado', :observacao, TRUE)`,
+          `INSERT INTO agendamentos (tenant_id, horario_id, cliente_id, servico_id, valor_cobrado_centavos, status, mensagem_admin, recorrente)
+           VALUES (:tenantId, :horarioId, :clienteId, :servicoId, :valor, 'aprovado', :observacao, TRUE)`,
           {
             replacements: {
+              tenantId,
               horarioId: resHorario[0].id,
               clienteId: Number(cliente_id),
               servicoId: servicoCheck.id,
@@ -734,6 +787,7 @@ class HorarioController {
   }
 
   async encerrarRecorrencia(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const { grupoId } = req.params;
     const { a_partir_de, liberar_vagas = true, mensagem_admin } =
       req.body || {};
@@ -750,12 +804,13 @@ class HorarioController {
       const resHorarios = await sequelize.query<{ id: number }>(
         `SELECT id
          FROM horarios_disponiveis
-         WHERE grupo_recorrencia_id = :grupoId
+         WHERE tenant_id = :tenantId
+           AND grupo_recorrencia_id = :grupoId
            AND data >= :aPartirDe::date
            AND status != 'cancelado'
          FOR UPDATE`,
         {
-          replacements: { grupoId, aPartirDe: a_partir_de },
+          replacements: { tenantId, grupoId, aPartirDe: a_partir_de },
           type: QueryTypes.SELECT,
           transaction,
         }
@@ -780,10 +835,11 @@ class HorarioController {
          SET status = 'recusado',
              mensagem_admin = COALESCE(:observacao, 'Série recorrente encerrada pelo administrador.'),
              atualizado_em = NOW()
-         WHERE horario_id IN (:ids)
+         WHERE tenant_id = :tenantId
+           AND horario_id IN (:ids)
            AND status != 'recusado'`,
         {
-          replacements: { observacao, ids },
+          replacements: { tenantId, observacao, ids },
           transaction,
         }
       );
@@ -799,9 +855,11 @@ class HorarioController {
                  ELSE 'livre'
                END,
                grupo_recorrencia_id = NULL
-           WHERE id IN (:ids)`,
+           WHERE tenant_id = :tenantId
+             AND id IN (:ids)`,
           {
             replacements: {
+              tenantId,
               ids,
               hoje: agora.dataSQL,
               horaAtual: agora.horaSQL,
@@ -813,9 +871,10 @@ class HorarioController {
         await sequelize.query(
           `UPDATE horarios_disponiveis
            SET status = 'cancelado'
-           WHERE id IN (:ids)`,
+           WHERE tenant_id = :tenantId
+             AND id IN (:ids)`,
           {
-            replacements: { ids },
+            replacements: { tenantId, ids },
             transaction,
           }
         );
@@ -838,6 +897,7 @@ class HorarioController {
   }
 
   async desmarcar(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const { id } = req.params;
     const { mensagem_admin } = req.body || {};
 
@@ -852,9 +912,10 @@ class HorarioController {
         `SELECT id, TO_CHAR(data, 'YYYY-MM-DD') AS data, hora_inicio, status
          FROM horarios_disponiveis
          WHERE id = :id
+           AND tenant_id = :tenantId
          FOR UPDATE`,
         {
-          replacements: { id: Number(id) },
+          replacements: { id: Number(id), tenantId },
           type: QueryTypes.SELECT,
           transaction,
         }
@@ -888,10 +949,11 @@ class HorarioController {
          SET status = 'recusado',
              mensagem_admin = COALESCE(:observacao, 'Consulta desmarcada pelo administrador.'),
              atualizado_em = NOW()
-         WHERE horario_id = :id
+         WHERE tenant_id = :tenantId
+           AND horario_id = :id
            AND status != 'recusado'`,
         {
-          replacements: { observacao, id: Number(id) },
+          replacements: { tenantId, observacao, id: Number(id) },
           transaction,
         }
       );
@@ -902,9 +964,10 @@ class HorarioController {
       await sequelize.query(
         `UPDATE horarios_disponiveis
          SET status = :novoStatus, grupo_recorrencia_id = NULL
-         WHERE id = :id`,
+         WHERE id = :id
+           AND tenant_id = :tenantId`,
         {
-          replacements: { id: Number(id), novoStatus },
+          replacements: { id: Number(id), tenantId, novoStatus },
           transaction,
         }
       );
@@ -923,53 +986,63 @@ class HorarioController {
   }
 
   async atualizarOuCancelar(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const { id } = req.params;
     const { nova_data, nova_hora_inicio, nova_hora_fim, cancelar, mensagem_admin } =
       req.body || {};
 
     const transaction = await sequelize.transaction();
     try {
+      const resAtual = await sequelize.query<{
+        id: number;
+        data: string;
+        hora_inicio: string;
+        hora_fim: string;
+        status: string;
+      }>(
+        `SELECT id, TO_CHAR(data, 'YYYY-MM-DD') AS data, hora_inicio, hora_fim, status
+         FROM horarios_disponiveis
+         WHERE id = :id
+           AND tenant_id = :tenantId
+         FOR UPDATE`,
+        {
+          replacements: { id: Number(id), tenantId },
+          type: QueryTypes.SELECT,
+          transaction,
+        }
+      );
+
+      const horarioAtual = resAtual[0];
+      if (!horarioAtual) {
+        await transaction.rollback();
+        return res.status(404).json({ message: 'Horário não encontrado.' });
+      }
+
       if (cancelar) {
         await sequelize.query(
-          `UPDATE horarios_disponiveis SET status = 'cancelado' WHERE id = :id`,
-          { replacements: { id: Number(id) }, transaction }
+          `UPDATE horarios_disponiveis
+           SET status = 'cancelado'
+           WHERE id = :id
+             AND tenant_id = :tenantId`,
+          { replacements: { id: Number(id), tenantId }, transaction }
         );
         await sequelize.query(
           `UPDATE agendamentos
            SET status = 'recusado',
                mensagem_admin = COALESCE(:mensagem, 'Horário cancelado pelo administrador.'),
                atualizado_em = NOW()
-           WHERE horario_id = :id`,
+           WHERE horario_id = :id
+             AND tenant_id = :tenantId`,
           {
-            replacements: { mensagem: mensagem_admin || null, id: Number(id) },
+            replacements: {
+              mensagem: mensagem_admin || null,
+              id: Number(id),
+              tenantId,
+            },
             transaction,
           }
         );
       } else {
-        const resAtual = await sequelize.query<{
-          id: number;
-          data: string;
-          hora_inicio: string;
-          hora_fim: string;
-          status: string;
-        }>(
-          `SELECT id, TO_CHAR(data, 'YYYY-MM-DD') AS data, hora_inicio, hora_fim, status
-           FROM horarios_disponiveis
-           WHERE id = :id
-           FOR UPDATE`,
-          {
-            replacements: { id: Number(id) },
-            type: QueryTypes.SELECT,
-            transaction,
-          }
-        );
-
-        const horarioAtual = resAtual[0];
-        if (!horarioAtual) {
-          await transaction.rollback();
-          return res.status(404).json({ message: 'Horário não encontrado.' });
-        }
-
         if (
           horarioAtual.status === 'encerrado' ||
           horarioAtual.status === 'cancelado'
@@ -1004,13 +1077,15 @@ class HorarioController {
            SET data = :novaData,
                hora_inicio = :novaInicio,
                hora_fim = :novaFim
-           WHERE id = :id`,
+           WHERE id = :id
+             AND tenant_id = :tenantId`,
           {
             replacements: {
               novaData: dataFinal,
               novaInicio: inicioFinal,
               novaFim: fimFinal,
               id: Number(id),
+              tenantId,
             },
             transaction,
           }
@@ -1018,9 +1093,16 @@ class HorarioController {
 
         if (mensagem_admin) {
           await sequelize.query(
-            `UPDATE agendamentos SET mensagem_admin = :mensagem, atualizado_em = NOW() WHERE horario_id = :id`,
+            `UPDATE agendamentos
+             SET mensagem_admin = :mensagem, atualizado_em = NOW()
+             WHERE horario_id = :id
+               AND tenant_id = :tenantId`,
             {
-              replacements: { mensagem: mensagem_admin, id: Number(id) },
+              replacements: {
+                mensagem: mensagem_admin,
+                id: Number(id),
+                tenantId,
+              },
               transaction,
             }
           );

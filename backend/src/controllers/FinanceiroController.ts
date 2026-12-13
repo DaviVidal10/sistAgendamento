@@ -31,6 +31,7 @@ interface LancamentoRow {
 
 class FinanceiroController {
   async atualizarPagamento(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const { id } = req.params;
     const { pagamento_status, forma_pagamento, valor_cobrado_centavos } =
       req.body || {};
@@ -47,10 +48,11 @@ class FinanceiroController {
         `SELECT a.id, a.status, a.pagamento_status, a.forma_pagamento, a.valor_cobrado_centavos,
                 s.valor_centavos AS servico_valor_centavos
          FROM agendamentos a
-         LEFT JOIN servicos s ON s.id = a.servico_id
-         WHERE a.id = :id`,
+         LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = :tenantId
+         WHERE a.id = :id
+           AND a.tenant_id = :tenantId`,
         {
-          replacements: { id: Number(id) },
+          replacements: { id: Number(id), tenantId },
           type: QueryTypes.SELECT,
         }
       );
@@ -130,6 +132,7 @@ class FinanceiroController {
              END,
              atualizado_em = NOW()
          WHERE id = :id
+           AND tenant_id = :tenantId
          RETURNING id, pagamento_status, forma_pagamento, valor_cobrado_centavos, pago_em, atualizado_em`,
         {
           replacements: {
@@ -137,6 +140,7 @@ class FinanceiroController {
             novaForma,
             novoValor,
             id: Number(id),
+            tenantId,
           },
           type: QueryTypes.SELECT,
         }
@@ -161,6 +165,7 @@ class FinanceiroController {
   }
 
   async obterResumoMensal(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const agora = new Date();
     const mesPadrao = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
     const mesSolicitado =
@@ -177,7 +182,7 @@ class FinanceiroController {
 
     try {
       const [config, rows] = await Promise.all([
-        obterConfiguracoesClinica(),
+        obterConfiguracoesClinica(tenantId),
         sequelize.query<LancamentoRow>(
           `SELECT
             a.id AS agendamento_id,
@@ -197,16 +202,17 @@ class FinanceiroController {
             u.nome AS cliente_nome,
             u.telefone AS cliente_telefone
           FROM agendamentos a
-          JOIN horarios_disponiveis h ON h.id = a.horario_id
-          JOIN usuarios u ON u.id = a.cliente_id
-          LEFT JOIN servicos s ON s.id = a.servico_id
-          WHERE a.status = 'aprovado'
+          JOIN horarios_disponiveis h ON h.id = a.horario_id AND h.tenant_id = :tenantId
+          JOIN usuarios u ON u.id = a.cliente_id AND u.tenant_id = :tenantId
+          LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = :tenantId
+          WHERE a.tenant_id = :tenantId
+            AND a.status = 'aprovado'
             AND h.status != 'cancelado'
             AND h.data >= :inicioMes::date
             AND h.data < :fimExclusivo::date
           ORDER BY h.data ASC, h.hora_inicio ASC`,
           {
-            replacements: { inicioMes, fimExclusivo },
+            replacements: { tenantId, inicioMes, fimExclusivo },
             type: QueryTypes.SELECT,
           }
         ),
@@ -399,6 +405,7 @@ class FinanceiroController {
   }
 
   async quitarMesPaciente(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const { clienteId } = req.params;
     const {
       mes,
@@ -428,7 +435,7 @@ class FinanceiroController {
 
     const transaction = await sequelize.transaction();
     try {
-      const config = await obterConfiguracoesClinica(transaction);
+      const config = await obterConfiguracoesClinica(tenantId, transaction);
 
       const rows = await sequelize.query<{
         agendamento_id: number;
@@ -442,9 +449,10 @@ class FinanceiroController {
           a.pagamento_status,
           COALESCE(a.valor_cobrado_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos
         FROM agendamentos a
-        JOIN horarios_disponiveis h ON h.id = a.horario_id
-        LEFT JOIN servicos s ON s.id = a.servico_id
-        WHERE a.cliente_id = :clienteId
+        JOIN horarios_disponiveis h ON h.id = a.horario_id AND h.tenant_id = :tenantId
+        LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = :tenantId
+        WHERE a.tenant_id = :tenantId
+          AND a.cliente_id = :clienteId
           AND a.status = 'aprovado'
           AND a.pagamento_status = 'pendente'
           AND h.status != 'cancelado'
@@ -453,6 +461,7 @@ class FinanceiroController {
         FOR UPDATE OF a`,
         {
           replacements: {
+            tenantId,
             clienteId: Number(clienteId),
             inicioMes,
             fimExclusivo,
@@ -493,12 +502,14 @@ class FinanceiroController {
          FROM (
            SELECT a2.id, s2.valor_centavos
            FROM agendamentos a2
-           LEFT JOIN servicos s2 ON s2.id = a2.servico_id
+           LEFT JOIN servicos s2 ON s2.id = a2.servico_id AND s2.tenant_id = :tenantId
            WHERE a2.id IN (:ids)
+             AND a2.tenant_id = :tenantId
          ) s
-         WHERE a.id = s.id`,
+         WHERE a.id = s.id
+           AND a.tenant_id = :tenantId`,
         {
-          replacements: { forma: forma_pagamento, ids },
+          replacements: { forma: forma_pagamento, ids, tenantId },
           transaction,
         }
       );
@@ -520,6 +531,7 @@ class FinanceiroController {
   }
 
   async exportarExcel(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const agora = new Date();
     const mesPadrao = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
     const mesSolicitado =
@@ -546,16 +558,17 @@ class FinanceiroController {
           COALESCE(a.forma_pagamento, '-') AS forma_pagamento,
           COALESCE(a.valor_cobrado_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos
         FROM agendamentos a
-        JOIN horarios_disponiveis h ON h.id = a.horario_id
-        JOIN usuarios u ON u.id = a.cliente_id
-        LEFT JOIN servicos s ON s.id = a.servico_id
-        WHERE a.status = 'aprovado'
+        JOIN horarios_disponiveis h ON h.id = a.horario_id AND h.tenant_id = :tenantId
+        JOIN usuarios u ON u.id = a.cliente_id AND u.tenant_id = :tenantId
+        LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = :tenantId
+        WHERE a.tenant_id = :tenantId
+          AND a.status = 'aprovado'
           AND h.status != 'cancelado'
           AND h.data >= :inicioMes::date
           AND h.data < :fimExclusivo::date
         ORDER BY h.data ASC, h.hora_inicio ASC`,
         {
-          replacements: { inicioMes, fimExclusivo },
+          replacements: { tenantId, inicioMes, fimExclusivo },
           type: QueryTypes.SELECT,
         }
       );

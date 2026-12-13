@@ -28,6 +28,11 @@ export function verificarLogin(
 
   try {
     const dadosUsuario = jwt.verify(token, authConfig.secret) as TokenPayload;
+    if (!Number.isInteger(dadosUsuario.tenant_id) || dadosUsuario.tenant_id <= 0) {
+      return res.status(401).json({
+        message: 'Sua sessão foi atualizada. Faça login novamente.',
+      });
+    }
     req.usuario = dadosUsuario;
     return next();
   } catch {

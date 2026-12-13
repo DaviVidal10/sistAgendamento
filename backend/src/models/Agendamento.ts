@@ -9,6 +9,7 @@ export type FormaPagamento = 'pix' | 'dinheiro' | 'cartao' | 'transferencia' | '
 
 export interface AgendamentoAttributes {
   id: number;
+  tenant_id: number;
   horario_id: number;
   cliente_id: number;
   servico_id: number | null;
@@ -30,6 +31,7 @@ export interface AgendamentoAttributes {
 export type AgendamentoCreationAttributes = Optional<
   AgendamentoAttributes,
   | 'id'
+  | 'tenant_id'
   | 'servico_id'
   | 'status'
   | 'confirmacao_status'
@@ -51,6 +53,7 @@ class Agendamento
   implements AgendamentoAttributes
 {
   declare id: number;
+  declare tenant_id: number;
   declare horario_id: number;
   declare cliente_id: number;
   declare servico_id: number | null;
@@ -69,6 +72,10 @@ class Agendamento
   declare atualizado_em: Date;
 
   static associate(models: Record<string, any>): void {
+    Agendamento.belongsTo(models.Tenant, {
+      foreignKey: 'tenant_id',
+      as: 'tenant',
+    });
     Agendamento.belongsTo(models.HorarioDisponivel, {
       foreignKey: 'horario_id',
       as: 'horario',
@@ -90,6 +97,11 @@ Agendamento.init(
       type: DataTypes.INTEGER,
       autoIncrement: true,
       primaryKey: true,
+    },
+    tenant_id: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 1,
     },
     horario_id: {
       type: DataTypes.INTEGER,

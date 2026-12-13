@@ -3,13 +3,35 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { UniqueConstraintError } from 'sequelize';
 import { authConfig, TokenPayload } from '../config/auth';
-import { PerfilUsuario, Usuario } from '../models';
+import { PerfilUsuario, Tenant, Usuario } from '../models';
+
+async function resolverTenant(slugBruto?: unknown): Promise<Tenant | null> {
+  const slug =
+    typeof slugBruto === 'string' && slugBruto.trim()
+      ? slugBruto.trim().toLowerCase()
+      : null;
+
+  if (slug) {
+    return Tenant.findOne({ where: { slug, ativo: true } });
+  }
+
+  const padrao = await Tenant.findOne({
+    where: { slug: 'padrao', ativo: true },
+  });
+  if (padrao) return padrao;
+
+  return Tenant.findOne({
+    where: { ativo: true },
+    order: [['id', 'ASC']],
+  });
+}
 
 class AuthController {
   async cadastro(req: Request, res: Response): Promise<Response> {
-    const { nome, email, senha } = req.body || {};
+    const { nome, email, senha, tenant_slug } = req.body || {};
 
-    const senhaLimpa = typeof senha === 'string' ? senha.trim() : String(senha || '').trim();
+    const senhaLimpa =
+      typeof senha === 'string' ? senha.trim() : String(senha || '').trim();
 
     if (!nome?.trim() || !email?.trim() || !senhaLimpa) {
       return res
@@ -18,6 +40,15 @@ class AuthController {
     }
 
     try {
+      const slugInformado = tenant_slug || req.headers['x-tenant-slug'];
+      const tenant = await resolverTenant(slugInformado);
+
+      if (!tenant) {
+        return res.status(404).json({
+          message: 'Agenda profissional não encontrada ou inativa.',
+        });
+      }
+
       const emailNormalizado = String(email).trim().toLowerCase();
       const senhaHash = await bcrypt.hash(senhaLimpa, 10);
 
@@ -26,6 +57,7 @@ class AuthController {
       });
 
       const usuario = await Usuario.create({
+        tenant_id: tenant.id,
         nome: String(nome).trim(),
         email: emailNormalizado,
         senha_hash: senhaHash,
@@ -37,6 +69,8 @@ class AuthController {
       return res.status(201).json({
         message: 'Usuário cadastrado com sucesso.',
         id: usuario.id,
+        tenant_id: tenant.id,
+        tenant_slug: tenant.slug,
         nome: usuario.nome,
         email: usuario.email,
         tipo: usuario.tipo,
@@ -55,7 +89,7 @@ class AuthController {
   }
 
   async login(req: Request, res: Response): Promise<Response> {
-    const { email, senha } = req.body || {};
+    const { email, senha, tenant_slug } = req.body || {};
 
     if (!email?.trim() || !senha) {
       return res
@@ -65,19 +99,67 @@ class AuthController {
 
     try {
       const emailNormalizado = String(email).trim().toLowerCase();
+      const slugInformado =
+        typeof (tenant_slug || req.headers['x-tenant-slug']) === 'string'
+          ? String(tenant_slug || req.headers['x-tenant-slug'])
+              .trim()
+              .toLowerCase()
+          : '';
 
-      const usuario = await Usuario.findOne({
-        where: { email: emailNormalizado, ativo: true },
-        include: [
-          {
-            model: PerfilUsuario,
-            as: 'perfilUsuario',
-            required: false,
+      let usuario: Usuario | null = null;
+
+      if (slugInformado) {
+        const tenant = await Tenant.findOne({
+          where: { slug: slugInformado, ativo: true },
+        });
+        if (!tenant) {
+          return res.status(404).json({
+            message: 'Agenda profissional não encontrada ou inativa.',
+          });
+        }
+
+        usuario = await Usuario.findOne({
+          where: {
+            email: emailNormalizado,
+            tenant_id: tenant.id,
+            ativo: true,
           },
-        ],
-      });
+          include: [
+            { model: PerfilUsuario, as: 'perfilUsuario', required: false },
+            { model: Tenant, as: 'tenant', required: true },
+          ],
+        });
+      } else {
+        const candidatos = await Usuario.findAll({
+          where: { email: emailNormalizado, ativo: true },
+          include: [
+            { model: PerfilUsuario, as: 'perfilUsuario', required: false },
+            {
+              model: Tenant,
+              as: 'tenant',
+              where: { ativo: true },
+              required: true,
+            },
+          ],
+          order: [['tenant_id', 'ASC']],
+        });
 
-      if (!usuario) {
+        if (candidatos.length === 1) {
+          usuario = candidatos[0];
+        } else if (candidatos.length > 1) {
+          // Caso o mesmo e-mail exista em mais de um espaço, prioriza o tenant padrão ou exige o link específico
+          usuario =
+            candidatos.find((u) => u.tenant?.slug === 'padrao') || null;
+          if (!usuario) {
+            return res.status(409).json({
+              message:
+                'Este e-mail possui acesso em mais de uma agenda. Acesse pelo link específico do profissional ou clínica.',
+            });
+          }
+        }
+      }
+
+      if (!usuario || !usuario.tenant) {
         return res
           .status(401)
           .json({ message: 'E-mail ou senha incorretos.' });
@@ -102,6 +184,9 @@ class AuthController {
 
       const payload: TokenPayload = {
         id: usuario.id,
+        tenant_id: usuario.tenant.id,
+        tenant_slug: usuario.tenant.slug,
+        tenant_tipo: usuario.tenant.tipo,
         email: usuario.email,
         nome: usuario.nome,
         perfil: perfilNome,
@@ -118,6 +203,10 @@ class AuthController {
         token,
         usuario: {
           id: usuario.id,
+          tenant_id: usuario.tenant.id,
+          tenant_slug: usuario.tenant.slug,
+          tenant_nome: usuario.tenant.nome,
+          tenant_tipo: usuario.tenant.tipo,
           nome: usuario.nome,
           email: usuario.email,
           tipo: usuario.tipo,
@@ -140,14 +229,28 @@ class AuthController {
 
     try {
       const usuario = await Usuario.findOne({
-        where: { id: req.usuario.id, ativo: true },
+        where: {
+          id: req.usuario.id,
+          tenant_id: req.usuario.tenant_id,
+          ativo: true,
+        },
         attributes: [
           'id',
+          'tenant_id',
           'nome',
           'email',
           'tipo',
           'perfil_usuario_id',
           'telefone',
+        ],
+        include: [
+          {
+            model: Tenant,
+            as: 'tenant',
+            attributes: ['id', 'nome', 'slug', 'tipo'],
+            where: { ativo: true },
+            required: true,
+          },
         ],
       });
 
@@ -155,15 +258,58 @@ class AuthController {
         return res.status(404).json({ message: 'Usuário não encontrado.' });
       }
 
+      const plain = usuario.get({ plain: true }) as any;
+
       return res.status(200).json({
         message: 'Usuário autenticado.',
-        usuario,
+        usuario: {
+          id: plain.id,
+          tenant_id: plain.tenant_id,
+          tenant_slug: plain.tenant?.slug,
+          tenant_nome: plain.tenant?.nome,
+          tenant_tipo: plain.tenant?.tipo,
+          nome: plain.nome,
+          email: plain.email,
+          tipo: plain.tipo,
+          perfil_usuario_id: plain.perfil_usuario_id,
+          telefone: plain.telefone,
+        },
       });
     } catch (error) {
       console.error('Erro ao buscar usuário autenticado:', error);
       return res
         .status(500)
         .json({ message: 'Erro ao carregar dados do usuário.' });
+    }
+  }
+
+  async obterEspacoPublico(req: Request, res: Response): Promise<Response> {
+    const slug = String(req.params.slug || '')
+      .trim()
+      .toLowerCase();
+
+    if (!slug) {
+      return res.status(400).json({ message: 'Informe o identificador da agenda.' });
+    }
+
+    try {
+      const tenant = await Tenant.findOne({
+        where: { slug, ativo: true },
+        attributes: ['slug', 'nome', 'tipo'],
+      });
+
+      if (!tenant) {
+        return res
+          .status(404)
+          .json({ message: 'Agenda profissional não encontrada ou inativa.' });
+      }
+
+      return res.status(200).json(tenant.get({ plain: true }));
+    } catch (error) {
+      console.error('Erro ao consultar agenda pública:', error);
+      return res
+        .status(500)
+        .json({ message: 'Erro ao consultar dados da agenda.' });
     }
   }
 }

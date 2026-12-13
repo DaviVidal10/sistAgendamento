@@ -256,8 +256,12 @@ export function AdminShell({
           </div>
 
           <div className="shell-brand-text">
-            <strong>sistAgendamento</strong>
-            <span>Painel Clínico</span>
+            <strong>{usuario.tenant_nome || 'sistAgendamento'}</strong>
+            <span>
+              {usuario.tenant_tipo === 'clinica'
+                ? 'Painel da Clínica'
+                : 'Agenda Profissional'}
+            </span>
           </div>
 
           <button

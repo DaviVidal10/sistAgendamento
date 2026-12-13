@@ -1,9 +1,11 @@
 import { DataTypes, Model, Optional } from 'sequelize';
 import sequelize from '../config/database';
 import type PerfilUsuario from './PerfilUsuario';
+import type Tenant from './Tenant';
 
 export interface UsuarioAttributes {
   id: number;
+  tenant_id: number;
   nome: string;
   email: string;
   senha_hash: string;
@@ -16,7 +18,7 @@ export interface UsuarioAttributes {
 
 export type UsuarioCreationAttributes = Optional<
   UsuarioAttributes,
-  'id' | 'perfil_usuario_id' | 'ativo' | 'telefone' | 'criado_em'
+  'id' | 'tenant_id' | 'perfil_usuario_id' | 'ativo' | 'telefone' | 'criado_em'
 >;
 
 class Usuario
@@ -24,6 +26,7 @@ class Usuario
   implements UsuarioAttributes
 {
   declare id: number;
+  declare tenant_id: number;
   declare nome: string;
   declare email: string;
   declare senha_hash: string;
@@ -34,8 +37,13 @@ class Usuario
   declare criado_em: Date;
 
   declare perfilUsuario?: PerfilUsuario;
+  declare tenant?: Tenant;
 
   static associate(models: Record<string, any>): void {
+    Usuario.belongsTo(models.Tenant, {
+      foreignKey: 'tenant_id',
+      as: 'tenant',
+    });
     Usuario.belongsTo(models.PerfilUsuario, {
       foreignKey: 'perfil_usuario_id',
       as: 'perfilUsuario',
@@ -54,6 +62,11 @@ Usuario.init(
       autoIncrement: true,
       primaryKey: true,
     },
+    tenant_id: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 1,
+    },
     nome: {
       type: DataTypes.STRING(150),
       allowNull: false,
@@ -61,7 +74,6 @@ Usuario.init(
     email: {
       type: DataTypes.STRING(150),
       allowNull: false,
-      unique: true,
     },
     senha_hash: {
       type: DataTypes.TEXT,

@@ -1,13 +1,25 @@
 import { Request, Response } from 'express';
-import { ConfiguracaoClinica } from '../models';
+import { ConfiguracaoClinica, Tenant } from '../models';
 import { MENSAGEM_FECHAMENTO_PADRAO } from '../models/ConfiguracaoClinica';
 import { obterConfiguracoesClinica } from '../utils/agendaHelpers';
 
 class ConfiguracaoController {
-  async obter(_req: Request, res: Response): Promise<Response> {
+  async obter(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
+
     try {
-      const config = await obterConfiguracoesClinica();
-      return res.status(200).json(config);
+      const [config, tenant] = await Promise.all([
+        obterConfiguracoesClinica(tenantId),
+        Tenant.findByPk(tenantId, {
+          attributes: ['id', 'nome', 'slug', 'tipo'],
+        }),
+      ]);
+
+      return res.status(200).json({
+        ...config,
+        tenant_slug: tenant?.slug || req.usuario?.tenant_slug,
+        tenant_tipo: tenant?.tipo || req.usuario?.tenant_tipo || 'autonomo',
+      });
     } catch (error) {
       console.error('Erro ao carregar configurações:', error);
       return res
@@ -17,6 +29,7 @@ class ConfiguracaoController {
   }
 
   async atualizar(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const {
       nome_clinica,
       modelo_cobranca,
@@ -24,10 +37,11 @@ class ConfiguracaoController {
       cobrar_falta,
       chave_pix,
       mensagem_fechamento,
+      tenant_tipo,
     } = req.body || {};
 
     try {
-      const atual = await obterConfiguracoesClinica();
+      const atual = await obterConfiguracoesClinica(tenantId);
 
       const novoNome =
         nome_clinica !== undefined
@@ -35,7 +49,7 @@ class ConfiguracaoController {
           : atual.nome_clinica;
       if (!novoNome) {
         return res.status(400).json({
-          message: 'Informe o nome da clínica ou profissional.',
+          message: 'Informe o nome do profissional ou clínica.',
         });
       }
 
@@ -57,6 +71,15 @@ class ConfiguracaoController {
         });
       }
 
+      if (
+        tenant_tipo !== undefined &&
+        !['autonomo', 'clinica'].includes(tenant_tipo)
+      ) {
+        return res.status(400).json({
+          message: "tenant_tipo deve ser 'autonomo' ou 'clinica'.",
+        });
+      }
+
       const novoCobrarFalta =
         cobrar_falta !== undefined
           ? Boolean(cobrar_falta)
@@ -73,7 +96,9 @@ class ConfiguracaoController {
             MENSAGEM_FECHAMENTO_PADRAO
           : atual.mensagem_fechamento;
 
-      const registro = await ConfiguracaoClinica.findByPk(atual.id);
+      const registro = await ConfiguracaoClinica.findOne({
+        where: { id: atual.id, tenant_id: tenantId },
+      });
       if (!registro) {
         return res
           .status(404)
@@ -90,9 +115,22 @@ class ConfiguracaoController {
         atualizado_em: new Date(),
       });
 
+      const tenant = await Tenant.findByPk(tenantId);
+      if (tenant) {
+        await tenant.update({
+          nome: novoNome,
+          ...(tenant_tipo ? { tipo: tenant_tipo } : {}),
+          atualizado_em: new Date(),
+        });
+      }
+
       return res.status(200).json({
         message: 'Configurações atualizadas com sucesso.',
-        configuracoes: registro.get({ plain: true }),
+        configuracoes: {
+          ...registro.get({ plain: true }),
+          tenant_slug: tenant?.slug || req.usuario?.tenant_slug,
+          tenant_tipo: tenant?.tipo || req.usuario?.tenant_tipo || 'autonomo',
+        },
       });
     } catch (error) {
       console.error('Erro ao salvar configurações:', error);

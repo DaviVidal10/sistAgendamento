@@ -6,7 +6,7 @@ import {
   MENSAGEM_FECHAMENTO_PADRAO,
   montarMensagemFechamento,
 } from '@/lib/fechamento';
-import type { ConfiguracaoClinica } from '@/types';
+import type { ConfiguracaoClinica, TipoTenant } from '@/types';
 
 const VARIAVEIS_TEMPLATE = [
   { token: '{paciente}', label: 'Paciente' },
@@ -17,12 +17,20 @@ const VARIAVEIS_TEMPLATE = [
   { token: '{pix}', label: 'Chave Pix' },
 ];
 
-export function ConfiguracoesPage() {
+interface ConfiguracoesPageProps {
+  onIdentidadeAtualizada?: (novoNome: string, novoTipo: TipoTenant) => void;
+}
+
+export function ConfiguracoesPage({
+  onIdentidadeAtualizada,
+}: ConfiguracoesPageProps = {}) {
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [toast, setToast] = useState<{ texto: string; tipo: 'ok' | 'erro' } | null>(null);
 
   const [nomeClinica, setNomeClinica] = useState('sistAgendamento');
+  const [tenantTipo, setTenantTipo] = useState<TipoTenant>('autonomo');
+  const [tenantSlug, setTenantSlug] = useState('padrao');
   const [modeloCobranca, setModeloCobranca] = useState<'mensal' | 'por_sessao'>('mensal');
   const [momentoCobranca, setMomentoCobranca] = useState<'pos_sessao' | 'agendamento'>('pos_sessao');
   const [cobrarFalta, setCobrarFalta] = useState(false);
@@ -47,6 +55,8 @@ export function ConfiguracoesPage() {
     try {
       const cfg = await api<ConfiguracaoClinica>('/agenda/configuracoes');
       setNomeClinica(cfg.nome_clinica || 'sistAgendamento');
+      setTenantTipo(cfg.tenant_tipo || 'autonomo');
+      setTenantSlug(cfg.tenant_slug || 'padrao');
       setModeloCobranca(cfg.modelo_cobranca || 'mensal');
       setMomentoCobranca(cfg.momento_cobranca || 'pos_sessao');
       setCobrarFalta(Boolean(cfg.cobrar_falta));
@@ -74,6 +84,20 @@ export function ConfiguracoesPage() {
     });
   }, [mensagemFechamento, chavePix]);
 
+  const linkPublicoAgenda =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/agenda/${tenantSlug}`
+      : `/agenda/${tenantSlug}`;
+
+  async function handleCopiarLinkAgenda() {
+    try {
+      await navigator.clipboard.writeText(linkPublicoAgenda);
+      mostrarFeedback('Link da agenda copiado para a área de transferência.');
+    } catch {
+      mostrarFeedback('Não foi possível copiar o link automaticamente.', true);
+    }
+  }
+
   function inserirVariavel(token: string) {
     setMensagemFechamento((atual) =>
       atual.endsWith(' ') || atual.length === 0 ? `${atual}${token}` : `${atual} ${token}`
@@ -83,16 +107,20 @@ export function ConfiguracoesPage() {
   async function handleSalvar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!nomeClinica.trim()) {
-      mostrarFeedback('Informe o nome da clínica ou profissional.', true);
+      mostrarFeedback('Informe o nome do profissional ou clínica.', true);
       return;
     }
 
     setSalvando(true);
     try {
-      const res = await api<{ message?: string }>('/agenda/configuracoes', {
+      const res = await api<{
+        message?: string;
+        configuracoes?: ConfiguracaoClinica;
+      }>('/agenda/configuracoes', {
         method: 'PATCH',
         body: JSON.stringify({
           nome_clinica: nomeClinica.trim(),
+          tenant_tipo: tenantTipo,
           modelo_cobranca: modeloCobranca,
           momento_cobranca: momentoCobranca,
           cobrar_falta: cobrarFalta,
@@ -100,6 +128,7 @@ export function ConfiguracoesPage() {
           mensagem_fechamento: mensagemFechamento.trim() || MENSAGEM_FECHAMENTO_PADRAO,
         }),
       });
+      onIdentidadeAtualizada?.(nomeClinica.trim(), tenantTipo);
       mostrarFeedback(res.message || 'Configurações salvas com sucesso.');
     } catch (err) {
       mostrarFeedback(err instanceof Error ? err.message : 'Erro ao salvar.', true);
@@ -130,9 +159,9 @@ export function ConfiguracoesPage() {
       <section className="card-white">
         <div className="agenda-toolbar" style={{ marginBottom: '14px' }}>
           <div>
-            <h3 className="section-title">Identidade do consultório</h3>
+            <h3 className="section-title">Identidade e acesso</h3>
             <p className="section-subtitle">
-              Dados usados nas mensagens enviadas ao paciente (nenhum dado bancário é conectado).
+              Personalize como seu nome aparece no painel, nas mensagens e no link enviado aos pacientes (nenhum dado bancário é conectado).
             </p>
           </div>
         </div>
@@ -140,7 +169,7 @@ export function ConfiguracoesPage() {
         <div className="config-grid-2">
           <div>
             <label className="label-clean" htmlFor="cfg-nome">
-              Nome da clínica ou profissional
+              Nome do profissional ou clínica
             </label>
             <input
               id="cfg-nome"
@@ -148,7 +177,7 @@ export function ConfiguracoesPage() {
               className="input-clean"
               type="text"
               required
-              placeholder="Ex: Consultório Dra. Ana Silva"
+              placeholder="Ex: Psicóloga Eliane Arruda ou Clínica Vida"
               value={nomeClinica}
               onChange={(e) => setNomeClinica(e.target.value)}
             />
@@ -163,10 +192,49 @@ export function ConfiguracoesPage() {
               name="chavePix"
               className="input-clean"
               type="text"
-              placeholder="Ex: contato@clinica.com (entra na msg de WhatsApp)"
+              placeholder="Ex: contato@exemplo.com (entra na msg de WhatsApp)"
               value={chavePix}
               onChange={(e) => setChavePix(e.target.value)}
             />
+          </div>
+        </div>
+
+        <div className="config-rule-list" style={{ marginTop: '6px' }}>
+          <div className="config-rule-item">
+            <div className="config-rule-info">
+              <strong>Perfil de atuação</strong>
+              <p>Adapta a linguagem do painel para atendimento individual independente ou operação de clínica.</p>
+            </div>
+            <div className="preset-chips" style={{ margin: 0, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`preset-chip ${tenantTipo === 'autonomo' ? 'ativo' : ''}`}
+                onClick={() => setTenantTipo('autonomo')}
+              >
+                Profissional autônomo
+              </button>
+              <button
+                type="button"
+                className={`preset-chip ${tenantTipo === 'clinica' ? 'ativo' : ''}`}
+                onClick={() => setTenantTipo('clinica')}
+              >
+                Clínica / Equipe
+              </button>
+            </div>
+          </div>
+
+          <div className="config-rule-item">
+            <div className="config-rule-info">
+              <strong>Link direto da sua agenda</strong>
+              <p style={{ wordBreak: 'break-all' }}>{linkPublicoAgenda}</p>
+            </div>
+            <button
+              type="button"
+              className="btn-neutro"
+              onClick={handleCopiarLinkAgenda}
+            >
+              Copiar link
+            </button>
           </div>
         </div>
       </section>

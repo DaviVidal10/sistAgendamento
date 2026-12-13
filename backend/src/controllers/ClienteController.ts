@@ -3,10 +3,13 @@ import bcrypt from 'bcryptjs';
 import { Request, Response } from 'express';
 import { QueryTypes, UniqueConstraintError } from 'sequelize';
 import { PerfilUsuario, sequelize, Usuario } from '../models';
+import { obterAgoraClinica } from '../utils/agendaHelpers';
 
 class ClienteController {
   async listar(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const incluirInativos = req.query.incluir_inativos === 'true';
+    const agora = obterAgoraClinica();
 
     try {
       const filtroAtivo = incluirInativos ? '' : 'AND u.ativo = TRUE';
@@ -29,16 +32,20 @@ class ClienteController {
           MIN(TO_CHAR(h.data, 'YYYY-MM-DD') || ' ' || TO_CHAR(h.hora_inicio, 'HH24:MI'))
             FILTER (
               WHERE a.status IN ('aprovado', 'pendente')
-                AND h.status != 'cancelado'
-                AND h.data >= CURRENT_DATE
+                AND h.status NOT IN ('cancelado', 'encerrado')
+                AND h.data >= :hoje::date
             ) AS proxima_consulta
         FROM usuarios u
-        LEFT JOIN agendamentos a ON a.cliente_id = u.id
-        LEFT JOIN horarios_disponiveis h ON h.id = a.horario_id
-        WHERE u.tipo = 'cliente' ${filtroAtivo}
+        LEFT JOIN agendamentos a ON a.cliente_id = u.id AND a.tenant_id = :tenantId
+        LEFT JOIN horarios_disponiveis h ON h.id = a.horario_id AND h.tenant_id = :tenantId
+        WHERE u.tenant_id = :tenantId
+          AND u.tipo = 'cliente' ${filtroAtivo}
         GROUP BY u.id
         ORDER BY u.ativo DESC, u.nome ASC`,
-        { type: QueryTypes.SELECT }
+        {
+          replacements: { tenantId, hoje: agora.dataSQL },
+          type: QueryTypes.SELECT,
+        }
       );
 
       return res.status(200).json(clientes);
@@ -49,6 +56,7 @@ class ClienteController {
   }
 
   async criar(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const { nome, email, telefone, senha } = req.body || {};
 
     if (!nome?.trim() || !email?.trim()) {
@@ -72,6 +80,7 @@ class ClienteController {
       });
 
       const criado = await Usuario.create({
+        tenant_id: tenantId,
         nome: String(nome).trim(),
         email: String(email).trim().toLowerCase(),
         senha_hash: senhaHash,
@@ -111,6 +120,7 @@ class ClienteController {
   }
 
   async atualizar(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const { id } = req.params;
     const { nome, email, telefone, senha } = req.body || {};
 
@@ -122,7 +132,12 @@ class ClienteController {
 
     try {
       const paciente = await Usuario.findOne({
-        where: { id: Number(id), tipo: 'cliente', ativo: true },
+        where: {
+          id: Number(id),
+          tenant_id: tenantId,
+          tipo: 'cliente',
+          ativo: true,
+        },
       });
 
       if (!paciente) {
@@ -174,11 +189,12 @@ class ClienteController {
   }
 
   async listarAgendamentos(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const { id } = req.params;
 
     try {
       const paciente = await Usuario.findOne({
-        where: { id: Number(id), tipo: 'cliente' },
+        where: { id: Number(id), tenant_id: tenantId, tipo: 'cliente' },
         attributes: ['id', 'nome', 'email', 'telefone', 'criado_em'],
       });
 
@@ -210,12 +226,13 @@ class ClienteController {
           h.hora_fim,
           h.status AS status_horario
         FROM agendamentos a
-        JOIN horarios_disponiveis h ON h.id = a.horario_id
-        LEFT JOIN servicos s ON s.id = a.servico_id
+        JOIN horarios_disponiveis h ON h.id = a.horario_id AND h.tenant_id = :tenantId
+        LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = :tenantId
         WHERE a.cliente_id = :clienteId
+          AND a.tenant_id = :tenantId
         ORDER BY h.data DESC, h.hora_inicio DESC`,
         {
-          replacements: { clienteId: Number(id) },
+          replacements: { clienteId: Number(id), tenantId },
           type: QueryTypes.SELECT,
         }
       );
@@ -233,6 +250,7 @@ class ClienteController {
   }
 
   async alterarStatus(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const pacienteId = Number(req.params.id);
     const { ativo } = req.body || {};
 
@@ -246,10 +264,11 @@ class ClienteController {
         .json({ message: 'Informe o campo ativo (true ou false).' });
     }
 
+    const agora = obterAgoraClinica();
     const transaction = await sequelize.transaction();
     try {
       const paciente = await Usuario.findOne({
-        where: { id: pacienteId, tipo: 'cliente' },
+        where: { id: pacienteId, tenant_id: tenantId, tipo: 'cliente' },
         transaction,
       });
 
@@ -265,14 +284,23 @@ class ClienteController {
         const horariosFuturos = await sequelize.query<{ id: number }>(
           `SELECT DISTINCT h.id
            FROM horarios_disponiveis h
-           JOIN agendamentos a ON a.horario_id = h.id
-           WHERE a.cliente_id = :clienteId
+           JOIN agendamentos a ON a.horario_id = h.id AND a.tenant_id = :tenantId
+           WHERE h.tenant_id = :tenantId
+             AND a.cliente_id = :clienteId
              AND a.status IN ('aprovado', 'pendente')
              AND a.presenca_status = 'pendente'
-             AND h.data >= CURRENT_DATE
+             AND (
+               h.data > :hoje::date
+               OR (h.data = :hoje::date AND h.hora_inicio > :horaAtual::time)
+             )
              AND h.status IN ('ocupado', 'pendente')`,
           {
-            replacements: { clienteId: pacienteId },
+            replacements: {
+              tenantId,
+              clienteId: pacienteId,
+              hoje: agora.dataSQL,
+              horaAtual: agora.horaSQL,
+            },
             type: QueryTypes.SELECT,
             transaction,
           }
@@ -287,11 +315,12 @@ class ClienteController {
              SET status = 'recusado',
                  mensagem_admin = COALESCE(mensagem_admin, 'Paciente arquivado pelo administrador.'),
                  atualizado_em = NOW()
-             WHERE cliente_id = :clienteId
+             WHERE tenant_id = :tenantId
+               AND cliente_id = :clienteId
                AND horario_id IN (:idsFuturos)
                AND status IN ('aprovado', 'pendente')`,
             {
-              replacements: { clienteId: pacienteId, idsFuturos },
+              replacements: { tenantId, clienteId: pacienteId, idsFuturos },
               transaction,
             }
           );
@@ -299,9 +328,10 @@ class ClienteController {
           await sequelize.query(
             `UPDATE horarios_disponiveis
              SET status = 'livre', grupo_recorrencia_id = NULL
-             WHERE id IN (:idsFuturos)`,
+             WHERE tenant_id = :tenantId
+               AND id IN (:idsFuturos)`,
             {
-              replacements: { idsFuturos },
+              replacements: { tenantId, idsFuturos },
               transaction,
             }
           );
@@ -332,16 +362,18 @@ class ClienteController {
   }
 
   async excluir(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
     const pacienteId = Number(req.params.id);
 
     if (!Number.isInteger(pacienteId) || pacienteId <= 0) {
       return res.status(400).json({ message: 'ID de paciente inválido.' });
     }
 
+    const agora = obterAgoraClinica();
     const transaction = await sequelize.transaction();
     try {
       const paciente = await Usuario.findOne({
-        where: { id: pacienteId, tipo: 'cliente' },
+        where: { id: pacienteId, tenant_id: tenantId, tipo: 'cliente' },
         transaction,
       });
 
@@ -354,14 +386,15 @@ class ClienteController {
       const [historicoProtegido] = await sequelize.query<{ total: number }>(
         `SELECT COUNT(*)::int AS total
          FROM agendamentos
-         WHERE cliente_id = :clienteId
+         WHERE tenant_id = :tenantId
+           AND cliente_id = :clienteId
            AND (
              presenca_status IN ('concluida', 'falta')
              OR pagamento_status = 'pago'
              OR (nota_privada IS NOT NULL AND TRIM(nota_privada) != '')
            )`,
         {
-          replacements: { clienteId: pacienteId },
+          replacements: { tenantId, clienteId: pacienteId },
           type: QueryTypes.SELECT,
           transaction,
         }
@@ -375,24 +408,40 @@ class ClienteController {
         });
       }
 
-      // 1. Libera horários que estavam ocupados ou pendentes por este paciente
+      // 1. Libera horários futuros (ou encerra passados) que estavam ocupados ou pendentes por este paciente
       await sequelize.query(
         `UPDATE horarios_disponiveis h
-         SET status = 'livre', grupo_recorrencia_id = NULL
-         WHERE h.status IN ('ocupado', 'pendente')
+         SET status = CASE
+               WHEN h.data < :hoje::date
+                 OR (h.data = :hoje::date AND h.hora_inicio <= :horaAtual::time)
+               THEN 'encerrado'
+               ELSE 'livre'
+             END,
+             grupo_recorrencia_id = NULL
+         WHERE h.tenant_id = :tenantId
+           AND h.status IN ('ocupado', 'pendente')
            AND EXISTS (
              SELECT 1 FROM agendamentos a
              WHERE a.horario_id = h.id
+               AND a.tenant_id = :tenantId
                AND a.cliente_id = :clienteId
                AND a.status IN ('aprovado', 'pendente')
            )`,
-        { replacements: { clienteId: pacienteId }, transaction }
+        {
+          replacements: {
+            tenantId,
+            clienteId: pacienteId,
+            hoje: agora.dataSQL,
+            horaAtual: agora.horaSQL,
+          },
+          transaction,
+        }
       );
 
       // 2. Remove os agendamentos vinculados ao paciente
       await sequelize.query(
-        `DELETE FROM agendamentos WHERE cliente_id = :clienteId`,
-        { replacements: { clienteId: pacienteId }, transaction }
+        `DELETE FROM agendamentos WHERE tenant_id = :tenantId AND cliente_id = :clienteId`,
+        { replacements: { tenantId, clienteId: pacienteId }, transaction }
       );
 
       // 3. Remove a conta do paciente
