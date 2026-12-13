@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
+import { ehHorarioDisponivelParaPaciente } from '@/lib/agendaTempo';
 import type {
   AgendamentoCliente,
   HorarioAgenda,
@@ -136,12 +137,12 @@ export function ClienteDashboard() {
 
   const livresPorData = useMemo(() => {
     return horarios.reduce<Record<string, HorarioAgenda[]>>((acc, h) => {
-      if (h.status !== 'livre' || h.data < hoje) return acc;
+      if (!ehHorarioDisponivelParaPaciente(h)) return acc;
       if (!acc[h.data]) acc[h.data] = [];
       acc[h.data].push(h);
       return acc;
     }, {});
-  }, [horarios, hoje]);
+  }, [horarios]);
 
   const horariosLivresDoDia = useMemo(() => {
     return (livresPorData[dataSelecionada] || [])
@@ -311,7 +312,7 @@ export function ClienteDashboard() {
         <div className="card-white client-calendar-card">
           <div className="section-title">Escolher data</div>
           <p className="section-subtitle">
-            Dias com ponto verde possuem horários livres para solicitação.
+            Dias com ponto verde possuem horários livres (solicitações com pelo menos 2h de antecedência).
           </p>
 
           <div className="cal-month-bar">
@@ -333,18 +334,30 @@ export function ClienteDashboard() {
           <div className="cal-days-grid">
             {diasCalendario.map((item, idx) => {
               if (!item) return <div key={`vazio-${idx}`} />;
-              const temVaga = item.qtdLivres > 0;
+              const ehPassado = item.data < hoje;
+              const temVaga = !ehPassado && item.qtdLivres > 0;
               const selecionado = item.data === dataSelecionada;
               const ehHoje = item.data === hoje;
 
               return (
                 <button
+                  type="button"
                   key={item.data}
-                  className={['cal-day', temVaga ? 'tem-vaga' : '', selecionado ? 'selecionado' : '']
+                  disabled={ehPassado}
+                  className={[
+                    'cal-day',
+                    ehPassado ? 'passado' : '',
+                    temVaga ? 'tem-vaga' : '',
+                    selecionado ? 'selecionado' : '',
+                  ]
                     .filter(Boolean)
                     .join(' ')}
-                  onClick={() => setDataSelecionada(item.data)}
-                  title={`${item.qtdLivres} horário(s) livre(s)`}
+                  onClick={() => !ehPassado && setDataSelecionada(item.data)}
+                  title={
+                    ehPassado
+                      ? 'Data encerrada'
+                      : `${item.qtdLivres} horário(s) livre(s)`
+                  }
                 >
                   <span>{item.dia}</span>
                   {ehHoje && <span style={{ fontSize: '9px', display: 'block' }}>Hoje</span>}
@@ -401,7 +414,9 @@ export function ClienteDashboard() {
               </div>
             ) : horariosLivresDoDia.length === 0 ? (
               <div className="empty-state">
-                Nenhum horário disponível nesta data. Escolha outro dia com ponto verde no calendário.
+                {dataSelecionada === hoje
+                  ? 'Nenhum horário disponível para hoje (solicitações exigem pelo menos 2h de antecedência). Escolha outro dia com ponto verde.'
+                  : 'Nenhum horário disponível nesta data. Escolha outro dia com ponto verde no calendário.'}
               </div>
             ) : (
               <div>

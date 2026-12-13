@@ -4,9 +4,13 @@ import { v4 as uuidv4 } from 'uuid';
 import { sequelize } from '../models';
 import {
   criarDataLocal,
+  ehDataPassada,
+  ehHorarioEncerrado,
+  encerrarHorariosExpirados,
   formatarDataSQL,
   horaParaMinutos,
   minutosParaHora,
+  obterAgoraClinica,
   validarServicoOpcional,
 } from '../utils/agendaHelpers';
 
@@ -16,6 +20,8 @@ class HorarioController {
       req.usuario?.perfil === 'admin' || req.usuario?.tipo === 'admin';
 
     try {
+      await encerrarHorariosExpirados();
+
       if (ehAdmin) {
         const horarios = await sequelize.query(
           `SELECT
@@ -78,7 +84,7 @@ class HorarioController {
         LEFT JOIN agendamentos a ON a.horario_id = h.id AND a.status != 'recusado'
         LEFT JOIN servicos s ON s.id = a.servico_id
         LEFT JOIN usuarios u ON u.id = a.cliente_id
-        WHERE h.status != 'cancelado'
+        WHERE h.status NOT IN ('cancelado', 'encerrado')
         ORDER BY h.data ASC, h.hora_inicio ASC`,
         {
           replacements: { usuarioId: req.usuario?.id },
@@ -104,6 +110,12 @@ class HorarioController {
       });
     }
 
+    if (ehDataPassada(String(data))) {
+      return res.status(400).json({
+        message: 'Não é possível liberar horários em datas passadas.',
+      });
+    }
+
     const inicioMin = horaParaMinutos(String(hora_inicio));
     const fimMin = horaParaMinutos(String(hora_fim));
     const duracao = Number(duracao_minutos);
@@ -115,10 +127,20 @@ class HorarioController {
     }
 
     const blocosGerados: Array<{ inicio: string; fim: string }> = [];
+    let ignoradosPassados = 0;
     for (let atual = inicioMin; atual + duracao <= fimMin; atual += duracao) {
-      blocosGerados.push({
-        inicio: minutosParaHora(atual),
-        fim: minutosParaHora(atual + duracao),
+      const inicio = minutosParaHora(atual);
+      const fim = minutosParaHora(atual + duracao);
+      if (ehHorarioEncerrado(String(data), inicio)) {
+        ignoradosPassados++;
+        continue;
+      }
+      blocosGerados.push({ inicio, fim });
+    }
+
+    if (blocosGerados.length === 0) {
+      return res.status(400).json({
+        message: 'Não é possível liberar horários que já passaram.',
       });
     }
 
@@ -132,7 +154,7 @@ class HorarioController {
           `SELECT id
            FROM horarios_disponiveis
            WHERE data = :data
-             AND status != 'cancelado'
+             AND status NOT IN ('cancelado', 'encerrado')
              AND hora_inicio < :fim::time
              AND hora_fim > :inicio::time
            LIMIT 1`,
@@ -153,7 +175,7 @@ class HorarioController {
            VALUES (:data, :inicio, :fim, 'livre')
            ON CONFLICT (data, hora_inicio, hora_fim)
            DO UPDATE SET status = 'livre', grupo_recorrencia_id = NULL
-           WHERE horarios_disponiveis.status = 'cancelado'
+           WHERE horarios_disponiveis.status IN ('cancelado', 'encerrado')
            RETURNING *`,
           {
             replacements: { data, inicio: bloco.inicio, fim: bloco.fim },
@@ -178,9 +200,17 @@ class HorarioController {
         });
       }
 
+      const partesAviso: string[] = [];
+      if (ignorados > 0) {
+        partesAviso.push(`${ignorados} ignorado(s) por conflito`);
+      }
+      if (ignoradosPassados > 0) {
+        partesAviso.push(`${ignoradosPassados} já encerrado(s) ignorado(s)`);
+      }
+
       const message =
-        ignorados > 0
-          ? `${inseridos.length} horário(s) liberado(s). ${ignorados} ignorado(s) por conflito com horários já cadastrados.`
+        partesAviso.length > 0
+          ? `${inseridos.length} horário(s) liberado(s) (${partesAviso.join(' • ')}).`
           : `${inseridos.length} horário(s) liberado(s) no calendário.`;
 
       return res.status(201).json({
@@ -221,6 +251,12 @@ class HorarioController {
       return res.status(400).json({
         message:
           'Preencha data_inicio, dias_semana, hora_inicio, hora_fim e duracao_minutos.',
+      });
+    }
+
+    if (ehDataPassada(String(data_inicio))) {
+      return res.status(400).json({
+        message: 'A data inicial da grade não pode estar no passado.',
       });
     }
 
@@ -283,11 +319,15 @@ class HorarioController {
 
       for (const data of datasAlvo) {
         for (const bloco of blocosGerados) {
+          if (ehHorarioEncerrado(data, bloco.inicio)) {
+            continue;
+          }
+
           const conflito = await sequelize.query<{ id: number }>(
             `SELECT id
              FROM horarios_disponiveis
              WHERE data = :data
-               AND status != 'cancelado'
+               AND status NOT IN ('cancelado', 'encerrado')
                AND hora_inicio < :fim::time
                AND hora_fim > :inicio::time
              LIMIT 1`,
@@ -308,7 +348,7 @@ class HorarioController {
              VALUES (:data, :inicio, :fim, 'livre')
              ON CONFLICT (data, hora_inicio, hora_fim)
              DO UPDATE SET status = 'livre', grupo_recorrencia_id = NULL
-             WHERE horarios_disponiveis.status = 'cancelado'
+             WHERE horarios_disponiveis.status IN ('cancelado', 'encerrado')
              RETURNING id`,
             {
               replacements: { data, inicio: bloco.inicio, fim: bloco.fim },
@@ -363,6 +403,8 @@ class HorarioController {
         .json({ message: 'Informe horario_id e cliente_id.' });
     }
 
+    await encerrarHorariosExpirados();
+
     const transaction = await sequelize.transaction();
     try {
       const servicoCheck = await validarServicoOpcional(
@@ -389,8 +431,16 @@ class HorarioController {
         return res.status(404).json({ message: 'Paciente não encontrado.' });
       }
 
-      const horarios = await sequelize.query<{ id: number; status: string }>(
-        `SELECT * FROM horarios_disponiveis WHERE id = :horarioId FOR UPDATE`,
+      const horarios = await sequelize.query<{
+        id: number;
+        data: string;
+        hora_inicio: string;
+        status: string;
+      }>(
+        `SELECT id, TO_CHAR(data, 'YYYY-MM-DD') AS data, hora_inicio, status
+         FROM horarios_disponiveis
+         WHERE id = :horarioId
+         FOR UPDATE`,
         {
           replacements: { horarioId: Number(horario_id) },
           type: QueryTypes.SELECT,
@@ -402,6 +452,17 @@ class HorarioController {
       if (!horario) {
         await transaction.rollback();
         return res.status(404).json({ message: 'Horário não encontrado.' });
+      }
+
+      if (
+        horario.status === 'encerrado' ||
+        ehHorarioEncerrado(horario.data, horario.hora_inicio)
+      ) {
+        await transaction.rollback();
+        return res.status(409).json({
+          message:
+            'Este horário já foi encerrado e não aceita novos agendamentos.',
+        });
       }
 
       if (horario.status !== 'livre') {
@@ -484,6 +545,16 @@ class HorarioController {
         .json({ message: 'O horário final deve ser maior que o inicial.' });
     }
 
+    if (
+      ehDataPassada(String(data_inicio)) ||
+      ehHorarioEncerrado(String(data_inicio), String(hora_inicio))
+    ) {
+      return res.status(400).json({
+        message:
+          'A primeira sessão da recorrência não pode estar em uma data ou horário já encerrado.',
+      });
+    }
+
     const qtdSolicitada = quantidade_sessoes ? Number(quantidade_sessoes) : null;
     if (
       qtdSolicitada !== null &&
@@ -562,7 +633,7 @@ class HorarioController {
           `SELECT id, status, hora_inicio, hora_fim
            FROM horarios_disponiveis
            WHERE data = :data
-             AND status != 'cancelado'
+             AND status NOT IN ('cancelado', 'encerrado')
              AND hora_inicio < :fim::time
              AND hora_fim > :inicio::time`,
           {
@@ -594,7 +665,7 @@ class HorarioController {
            VALUES (:data, :inicio, :fim, 'ocupado', :grupoId)
            ON CONFLICT (data, hora_inicio, hora_fim)
            DO UPDATE SET status = 'ocupado', grupo_recorrencia_id = :grupoId
-           WHERE horarios_disponiveis.status IN ('livre', 'cancelado')
+           WHERE horarios_disponiveis.status IN ('livre', 'cancelado', 'encerrado')
            RETURNING id`,
           {
             replacements: {
@@ -718,12 +789,23 @@ class HorarioController {
       );
 
       if (liberar_vagas) {
+        const agora = obterAgoraClinica();
         await sequelize.query(
           `UPDATE horarios_disponiveis
-           SET status = 'livre', grupo_recorrencia_id = NULL
+           SET status = CASE
+                 WHEN data < :hoje::date
+                   OR (data = :hoje::date AND hora_inicio <= :horaAtual::time)
+                 THEN 'encerrado'
+                 ELSE 'livre'
+               END,
+               grupo_recorrencia_id = NULL
            WHERE id IN (:ids)`,
           {
-            replacements: { ids },
+            replacements: {
+              ids,
+              hoje: agora.dataSQL,
+              horaAtual: agora.horaSQL,
+            },
             transaction,
           }
         );
@@ -761,8 +843,16 @@ class HorarioController {
 
     const transaction = await sequelize.transaction();
     try {
-      const resHorario = await sequelize.query<{ id: number; status: string }>(
-        `SELECT id, status FROM horarios_disponiveis WHERE id = :id FOR UPDATE`,
+      const resHorario = await sequelize.query<{
+        id: number;
+        data: string;
+        hora_inicio: string;
+        status: string;
+      }>(
+        `SELECT id, TO_CHAR(data, 'YYYY-MM-DD') AS data, hora_inicio, status
+         FROM horarios_disponiveis
+         WHERE id = :id
+         FOR UPDATE`,
         {
           replacements: { id: Number(id) },
           type: QueryTypes.SELECT,
@@ -781,11 +871,11 @@ class HorarioController {
         return res.status(409).json({ message: 'Este horário já está livre.' });
       }
 
-      if (horario.status === 'cancelado') {
+      if (horario.status === 'cancelado' || horario.status === 'encerrado') {
         await transaction.rollback();
-        return res
-          .status(409)
-          .json({ message: 'Este horário está cancelado.' });
+        return res.status(409).json({
+          message: 'Este horário já está cancelado ou encerrado.',
+        });
       }
 
       const observacao =
@@ -806,19 +896,24 @@ class HorarioController {
         }
       );
 
+      const jaEncerrado = ehHorarioEncerrado(horario.data, horario.hora_inicio);
+      const novoStatus = jaEncerrado ? 'encerrado' : 'livre';
+
       await sequelize.query(
         `UPDATE horarios_disponiveis
-         SET status = 'livre', grupo_recorrencia_id = NULL
+         SET status = :novoStatus, grupo_recorrencia_id = NULL
          WHERE id = :id`,
         {
-          replacements: { id: Number(id) },
+          replacements: { id: Number(id), novoStatus },
           transaction,
         }
       );
 
       await transaction.commit();
       return res.status(200).json({
-        message: 'Consulta desmarcada e vaga liberada para novo agendamento.',
+        message: jaEncerrado
+          ? 'Consulta desmarcada. Como o horário já passou, a vaga foi encerrada.'
+          : 'Consulta desmarcada e vaga liberada para novo agendamento.',
       });
     } catch (error) {
       await transaction.rollback();
@@ -851,17 +946,70 @@ class HorarioController {
           }
         );
       } else {
+        const resAtual = await sequelize.query<{
+          id: number;
+          data: string;
+          hora_inicio: string;
+          hora_fim: string;
+          status: string;
+        }>(
+          `SELECT id, TO_CHAR(data, 'YYYY-MM-DD') AS data, hora_inicio, hora_fim, status
+           FROM horarios_disponiveis
+           WHERE id = :id
+           FOR UPDATE`,
+          {
+            replacements: { id: Number(id) },
+            type: QueryTypes.SELECT,
+            transaction,
+          }
+        );
+
+        const horarioAtual = resAtual[0];
+        if (!horarioAtual) {
+          await transaction.rollback();
+          return res.status(404).json({ message: 'Horário não encontrado.' });
+        }
+
+        if (
+          horarioAtual.status === 'encerrado' ||
+          horarioAtual.status === 'cancelado'
+        ) {
+          await transaction.rollback();
+          return res.status(409).json({
+            message: 'Horários encerrados ou cancelados não podem ser editados.',
+          });
+        }
+
+        const dataFinal = String(nova_data || horarioAtual.data);
+        const inicioFinal = String(nova_hora_inicio || horarioAtual.hora_inicio);
+        const fimFinal = String(nova_hora_fim || horarioAtual.hora_fim);
+
+        if (horaParaMinutos(fimFinal) <= horaParaMinutos(inicioFinal)) {
+          await transaction.rollback();
+          return res.status(400).json({
+            message: 'O horário final deve ser maior que o inicial.',
+          });
+        }
+
+        if (ehHorarioEncerrado(dataFinal, inicioFinal)) {
+          await transaction.rollback();
+          return res.status(400).json({
+            message:
+              'Não é possível reagendar para uma data ou horário já encerrado.',
+          });
+        }
+
         await sequelize.query(
           `UPDATE horarios_disponiveis
-           SET data = COALESCE(:novaData, data),
-               hora_inicio = COALESCE(:novaInicio, hora_inicio),
-               hora_fim = COALESCE(:novaFim, hora_fim)
+           SET data = :novaData,
+               hora_inicio = :novaInicio,
+               hora_fim = :novaFim
            WHERE id = :id`,
           {
             replacements: {
-              novaData: nova_data || null,
-              novaInicio: nova_hora_inicio || null,
-              novaFim: nova_hora_fim || null,
+              novaData: dataFinal,
+              novaInicio: inicioFinal,
+              novaFim: fimFinal,
               id: Number(id),
             },
             transaction,

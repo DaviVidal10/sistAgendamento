@@ -1,7 +1,14 @@
 import { Request, Response } from 'express';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../models';
-import { UUID_REGEX, validarServicoOpcional } from '../utils/agendaHelpers';
+import {
+  ANTECEDENCIA_MINIMA_CLIENTE_MINUTOS,
+  dentroDaAntecedenciaMinima,
+  ehHorarioEncerrado,
+  encerrarHorariosExpirados,
+  UUID_REGEX,
+  validarServicoOpcional,
+} from '../utils/agendaHelpers';
 
 class AgendamentoController {
   async solicitar(req: Request, res: Response): Promise<Response> {
@@ -14,6 +21,8 @@ class AgendamentoController {
         .json({ message: 'Informe o horário desejado.' });
     }
 
+    await encerrarHorariosExpirados();
+
     const transaction = await sequelize.transaction();
     try {
       const servicoCheck = await validarServicoOpcional(
@@ -25,8 +34,16 @@ class AgendamentoController {
         return res.status(400).json({ message: servicoCheck.erro });
       }
 
-      const horarios = await sequelize.query<{ id: number; status: string }>(
-        `SELECT * FROM horarios_disponiveis WHERE id = :horarioId FOR UPDATE`,
+      const horarios = await sequelize.query<{
+        id: number;
+        data: string;
+        hora_inicio: string;
+        status: string;
+      }>(
+        `SELECT id, TO_CHAR(data, 'YYYY-MM-DD') AS data, hora_inicio, status
+         FROM horarios_disponiveis
+         WHERE id = :horarioId
+         FOR UPDATE`,
         {
           replacements: { horarioId: Number(horario_id) },
           type: QueryTypes.SELECT,
@@ -40,10 +57,35 @@ class AgendamentoController {
         return res.status(404).json({ message: 'Horário não encontrado.' });
       }
 
+      if (
+        horario.status === 'encerrado' ||
+        ehHorarioEncerrado(horario.data, horario.hora_inicio)
+      ) {
+        await transaction.rollback();
+        return res.status(409).json({
+          message:
+            'Este horário já foi encerrado e não aceita novos agendamentos.',
+        });
+      }
+
       if (horario.status !== 'livre') {
         await transaction.rollback();
         return res.status(409).json({
           message: 'Este horário já foi solicitado ou ocupado.',
+        });
+      }
+
+      if (
+        dentroDaAntecedenciaMinima(
+          horario.data,
+          horario.hora_inicio,
+          ANTECEDENCIA_MINIMA_CLIENTE_MINUTOS
+        )
+      ) {
+        await transaction.rollback();
+        return res.status(400).json({
+          message:
+            'Solicitações pelo paciente exigem pelo menos 2 horas de antecedência.',
         });
       }
 
@@ -87,6 +129,8 @@ class AgendamentoController {
 
   async meusAgendamentos(req: Request, res: Response): Promise<Response> {
     try {
+      await encerrarHorariosExpirados();
+
       const agendamentos = await sequelize.query(
         `SELECT
           a.id,
@@ -469,6 +513,63 @@ class AgendamentoController {
 
     const transaction = await sequelize.transaction();
     try {
+      const busca = await sequelize.query<{
+        id: number;
+        horario_id: number;
+        data: string;
+        hora_inicio: string;
+        status_horario: string;
+      }>(
+        `SELECT
+           a.id,
+           a.horario_id,
+           TO_CHAR(h.data, 'YYYY-MM-DD') AS data,
+           h.hora_inicio,
+           h.status AS status_horario
+         FROM agendamentos a
+         JOIN horarios_disponiveis h ON h.id = a.horario_id
+         WHERE a.id = :id
+         FOR UPDATE`,
+        {
+          replacements: { id: Number(id) },
+          type: QueryTypes.SELECT,
+          transaction,
+        }
+      );
+
+      const registro = busca[0];
+      if (!registro) {
+        await transaction.rollback();
+        return res.status(404).json({ message: 'Agendamento não encontrado.' });
+      }
+
+      const jaEncerrado =
+        registro.status_horario === 'encerrado' ||
+        ehHorarioEncerrado(registro.data, registro.hora_inicio);
+
+      if (decisao === 'aprovado' && jaEncerrado) {
+        await sequelize.query(
+          `UPDATE agendamentos
+           SET status = 'recusado',
+               mensagem_admin = COALESCE(
+                 NULLIF(TRIM(mensagem_admin), ''),
+                 'Solicitação encerrada automaticamente por prazo expirado.'
+               ),
+               atualizado_em = NOW()
+           WHERE id = :id`,
+          { replacements: { id: Number(id) }, transaction }
+        );
+        await sequelize.query(
+          `UPDATE horarios_disponiveis SET status = 'encerrado' WHERE id = :horarioId`,
+          { replacements: { horarioId: registro.horario_id }, transaction }
+        );
+        await transaction.commit();
+        return res.status(409).json({
+          message:
+            'Este horário já passou e foi encerrado automaticamente. Não é possível aprovar a solicitação.',
+        });
+      }
+
       const mensagemLimpa =
         mensagem_admin && String(mensagem_admin).trim()
           ? String(mensagem_admin).trim()
@@ -496,12 +597,12 @@ class AgendamentoController {
       );
 
       const agendamento = resAg[0];
-      if (!agendamento) {
-        await transaction.rollback();
-        return res.status(404).json({ message: 'Agendamento não encontrado.' });
-      }
-
-      const novoStatusHorario = decisao === 'aprovado' ? 'ocupado' : 'livre';
+      const novoStatusHorario =
+        decisao === 'aprovado'
+          ? 'ocupado'
+          : jaEncerrado
+            ? 'encerrado'
+            : 'livre';
       await sequelize.query(
         `UPDATE horarios_disponiveis SET status = :status WHERE id = :horarioId`,
         {

@@ -1,9 +1,12 @@
-import { Transaction } from 'sequelize';
-import { ConfiguracaoClinica, Servico } from '../models';
+import { QueryTypes, Transaction } from 'sequelize';
+import { ConfiguracaoClinica, Servico, sequelize } from '../models';
 import {
   ConfiguracaoClinicaAttributes,
   MENSAGEM_FECHAMENTO_PADRAO,
 } from '../models/ConfiguracaoClinica';
+
+export const FUSO_CLINICA = process.env.TZ_CLINICA || 'America/Sao_Paulo';
+export const ANTECEDENCIA_MINIMA_CLIENTE_MINUTOS = 120;
 
 export const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -39,6 +42,125 @@ export function formatarDataSQL(dateObj: Date): string {
   const mes = String(dateObj.getMonth() + 1).padStart(2, '0');
   const dia = String(dateObj.getDate()).padStart(2, '0');
   return `${ano}-${mes}-${dia}`;
+}
+
+export function obterAgoraClinica(): {
+  dataSQL: string;
+  horaSQL: string;
+  minutosDoDia: number;
+} {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: FUSO_CLINICA,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date());
+
+  const mapa: Record<string, string> = {};
+  for (const parte of partes) {
+    mapa[parte.type] = parte.value;
+  }
+
+  const horaRaw = mapa.hour === '24' ? '00' : mapa.hour || '00';
+  const minutoRaw = mapa.minute || '00';
+  const segundoRaw = mapa.second || '00';
+
+  return {
+    dataSQL: `${mapa.year}-${mapa.month}-${mapa.day}`,
+    horaSQL: `${horaRaw}:${minutoRaw}:${segundoRaw}`,
+    minutosDoDia: Number(horaRaw) * 60 + Number(minutoRaw),
+  };
+}
+
+function dataParaIndiceDiaUTC(dataStr: string): number {
+  const [ano, mes, dia] = dataStr.slice(0, 10).split('-').map(Number);
+  return Math.floor(Date.UTC(ano, mes - 1, dia) / 86400000);
+}
+
+export function ehDataPassada(dataSQL: string): boolean {
+  const agora = obterAgoraClinica();
+  return String(dataSQL).slice(0, 10) < agora.dataSQL;
+}
+
+export function minutosAteInicioHorario(
+  dataSQL: string,
+  horaInicio: string
+): number {
+  const agora = obterAgoraClinica();
+  const diffDias =
+    dataParaIndiceDiaUTC(String(dataSQL)) - dataParaIndiceDiaUTC(agora.dataSQL);
+  const inicioMin = horaParaMinutos(String(horaInicio).slice(0, 5));
+  return diffDias * 1440 + (inicioMin - agora.minutosDoDia);
+}
+
+export function ehHorarioEncerrado(
+  dataSQL: string,
+  horaInicio: string
+): boolean {
+  return minutosAteInicioHorario(dataSQL, horaInicio) <= 0;
+}
+
+export function dentroDaAntecedenciaMinima(
+  dataSQL: string,
+  horaInicio: string,
+  antecedenciaMinutos = ANTECEDENCIA_MINIMA_CLIENTE_MINUTOS
+): boolean {
+  return minutosAteInicioHorario(dataSQL, horaInicio) < antecedenciaMinutos;
+}
+
+export async function encerrarHorariosExpirados(
+  transaction?: Transaction
+): Promise<{ horariosEncerrados: number; solicitacoesEncerradas: number }> {
+  const agora = obterAgoraClinica();
+
+  const solicitacoes = await sequelize.query<{ id: number }>(
+    `UPDATE agendamentos a
+     SET status = 'recusado',
+         mensagem_admin = COALESCE(
+           NULLIF(TRIM(a.mensagem_admin), ''),
+           'Solicitação encerrada automaticamente por prazo expirado.'
+         ),
+         atualizado_em = NOW()
+     FROM horarios_disponiveis h
+     WHERE a.horario_id = h.id
+       AND a.status = 'pendente'
+       AND h.status = 'pendente'
+       AND (
+         h.data < :hoje::date
+         OR (h.data = :hoje::date AND h.hora_inicio <= :horaAtual::time)
+       )
+     RETURNING a.id`,
+    {
+      replacements: { hoje: agora.dataSQL, horaAtual: agora.horaSQL },
+      type: QueryTypes.SELECT,
+      transaction,
+    }
+  );
+
+  const horarios = await sequelize.query<{ id: number }>(
+    `UPDATE horarios_disponiveis
+     SET status = 'encerrado'
+     WHERE status IN ('livre', 'pendente')
+       AND (
+         data < :hoje::date
+         OR (data = :hoje::date AND hora_inicio <= :horaAtual::time)
+       )
+     RETURNING id`,
+    {
+      replacements: { hoje: agora.dataSQL, horaAtual: agora.horaSQL },
+      type: QueryTypes.SELECT,
+      transaction,
+    }
+  );
+
+  return {
+    horariosEncerrados: horarios.length,
+    solicitacoesEncerradas: solicitacoes.length,
+  };
 }
 
 export async function validarServicoOpcional(

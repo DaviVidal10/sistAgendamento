@@ -2,6 +2,10 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
+import {
+  ehHorarioDisponivelParaAdmin,
+  ehHorarioPassadoLocal,
+} from '@/lib/agendaTempo';
 import { CalendarioMensal } from '@/components/agenda/CalendarioMensal';
 import {
   AgendaModais,
@@ -199,8 +203,8 @@ export function AdminDashboard({
   );
 
   const horariosLivres = useMemo(
-    () => horarios.filter((h) => h.data >= hoje && h.status === 'livre').length,
-    [horarios, hoje]
+    () => horarios.filter((h) => ehHorarioDisponivelParaAdmin(h)).length,
+    [horarios]
   );
 
   const horariosPorData = useMemo(() => {
@@ -211,10 +215,25 @@ export function AdminDashboard({
     }, {});
   }, [horarios]);
 
+  const dataSelecionadaPassada = dataSelecionada < hoje;
+
+  const encerradosDoDia = useMemo(() => {
+    return (horariosPorData[dataSelecionada] || []).filter(
+      (h) =>
+        h.status === 'encerrado' ||
+        (h.status === 'livre' && ehHorarioPassadoLocal(h.data, h.hora_inicio))
+    ).length;
+  }, [horariosPorData, dataSelecionada]);
+
   const horariosDoDia = useMemo(() => {
     return (horariosPorData[dataSelecionada] || [])
       .filter((h) => {
-        if (filtroStatus === 'livre') return h.status === 'livre';
+        const encerrado =
+          h.status === 'encerrado' ||
+          (h.status === 'livre' &&
+            ehHorarioPassadoLocal(h.data, h.hora_inicio));
+        if (encerrado) return false;
+        if (filtroStatus === 'livre') return ehHorarioDisponivelParaAdmin(h);
         if (filtroStatus === 'ocupado') return obterStatusOcupado(h.status);
         return true;
       })
@@ -233,7 +252,12 @@ export function AdminDashboard({
         .slice()
         .sort((a, b) => a.hora_inicio.localeCompare(b.hora_inicio));
       const filtrados = todosDoDia.filter((h) => {
-        if (filtroStatus === 'livre') return h.status === 'livre';
+        const encerrado =
+          h.status === 'encerrado' ||
+          (h.status === 'livre' &&
+            ehHorarioPassadoLocal(h.data, h.hora_inicio));
+        if (encerrado) return false;
+        if (filtroStatus === 'livre') return ehHorarioDisponivelParaAdmin(h);
         if (filtroStatus === 'ocupado') return obterStatusOcupado(h.status);
         return true;
       });
@@ -242,6 +266,7 @@ export function AdminDashboard({
         diaCurto: DIAS_SEMANA_CURTOS[diaSemanaIdx],
         dataCurta: formatarDataCurta(data),
         ehHoje: data === hoje,
+        ehPassado: data < hoje,
         horarios: filtrados,
         todosDoDia,
       };
@@ -254,7 +279,7 @@ export function AdminDashboard({
     let pendentesSemana = 0;
     diasDaSemana.forEach((dia) => {
       dia.todosDoDia.forEach((h) => {
-        if (h.status === 'livre') livres++;
+        if (ehHorarioDisponivelParaAdmin(h)) livres++;
         else if (h.status === 'pendente') pendentesSemana++;
         else if (h.status === 'ocupado') ocupados++;
       });
@@ -677,21 +702,26 @@ export function AdminDashboard({
             <div className="week-grid-wrap">
               <div className="week-grid">
                 {diasDaSemana.map((dia) => (
-                  <div key={dia.data} className={`week-col ${dia.ehHoje ? 'hoje' : ''}`}>
+                  <div
+                    key={dia.data}
+                    className={`week-col ${dia.ehHoje ? 'hoje' : ''} ${dia.ehPassado ? 'passado' : ''}`}
+                  >
                     <div className="week-col-header">
                       <button type="button" className="week-col-title-btn" onClick={() => abrirDiaNaAgenda(dia.data)} title="Abrir detalhes deste dia">
                         <span className="week-col-day">{dia.diaCurto}</span>
                         <strong className="week-col-date">{dia.dataCurta}</strong>
                         {dia.ehHoje && <span className="week-today-badge">Hoje</span>}
                       </button>
-                      {dia.data >= hoje && (
+                      {!dia.ehPassado && (
                         <button type="button" className="week-add-btn" onClick={() => abrirModalLiberar(dia.data)} title={`Liberar horários em ${dia.dataCurta}`} aria-label={`Liberar horários em ${dia.dataCurta}`}>+</button>
                       )}
                     </div>
 
                     <div className="week-col-body">
                       {dia.horarios.length === 0 ? (
-                        <div className="week-empty">Sem horários</div>
+                        <div className="week-empty">
+                          {dia.ehPassado ? 'Agenda encerrada' : 'Sem horários'}
+                        </div>
                       ) : (
                         dia.horarios.map((h) => {
                           const presencaInfo = h.status === 'ocupado' && h.agendamento_id && h.presenca_status && h.presenca_status !== 'pendente'
@@ -782,12 +812,46 @@ export function AdminDashboard({
               </div>
             </div>
 
+            {!carregando && (dataSelecionadaPassada || encerradosDoDia > 0) && (
+              <div className="agenda-closed-banner">
+                {dataSelecionadaPassada ? (
+                  <>
+                    <strong>Agenda encerrada</strong> — datas passadas não aceitam novos agendamentos
+                    {horariosDoDia.length > 0
+                      ? ' (exibindo atendimentos registrados para histórico, presença e pagamento).'
+                      : '.'}
+                    {encerradosDoDia > 0 &&
+                      ` ${encerradosDoDia} vaga(s) não preenchida(s) encerrada(s) automaticamente.`}
+                  </>
+                ) : (
+                  <>
+                    {encerradosDoDia} horário(s) anterior(es) de hoje já passaram e foram encerrados automaticamente.
+                  </>
+                )}
+              </div>
+            )}
+
             {carregando ? (
               <div className="empty-state">Carregando agenda...</div>
             ) : horariosDoDia.length === 0 ? (
               <div className="empty-state">
-                <p>Nenhum horário encontrado para esta data e filtro.</p>
-                <button type="button" className="btn-royal" style={{ width: 'auto', marginTop: '12px' }} onClick={() => abrirModalLiberar()}>+ Liberar horários neste dia</button>
+                {dataSelecionadaPassada ? (
+                  <p>
+                    Agenda encerrada — nenhum atendimento foi registrado neste dia.
+                  </p>
+                ) : (
+                  <>
+                    <p>Nenhum horário encontrado para esta data e filtro.</p>
+                    <button
+                      type="button"
+                      className="btn-royal"
+                      style={{ width: 'auto', marginTop: '12px' }}
+                      onClick={() => abrirModalLiberar()}
+                    >
+                      + Liberar horários neste dia
+                    </button>
+                  </>
+                )}
               </div>
             ) : (
               <div>

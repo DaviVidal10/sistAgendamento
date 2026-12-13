@@ -11,13 +11,25 @@ export const metadata: Metadata = {
   },
 };
 
+const scriptTemaInicial = `
+(function() {
+  try {
+    var tema = localStorage.getItem('tema-clinico');
+    document.documentElement.dataset.theme = tema === 'dark' ? 'dark' : 'light';
+  } catch (e) {}
+})();
+`;
+
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: scriptTemaInicial }} />
+      </head>
       <body>
         <ThemeRegistry>{children}</ThemeRegistry>
       </body>

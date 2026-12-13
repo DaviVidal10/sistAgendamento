@@ -49,10 +49,18 @@ function montarLinkWhatsApp(telefone?: string | null, nome?: string): string | n
   return `https://wa.me/${numero}?text=${texto}`;
 }
 
-export function PacientesPage() {
+interface PacientesPageProps {
+  buscaInicial?: string;
+}
+
+export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
   const [pacientes, setPacientes] = useState<PacienteResumo[]>([]);
   const [carregando, setCarregando] = useState(true);
-  const [busca, setBusca] = useState('');
+  const [busca, setBusca] = useState(buscaInicial);
+
+  useEffect(() => {
+    setBusca(buscaInicial);
+  }, [buscaInicial]);
   const [toast, setToast] = useState<{ texto: string; tipo: 'ok' | 'erro' } | null>(null);
 
   const [modalAberto, setModalAberto] = useState(false);

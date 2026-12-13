@@ -1,7 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { Login } from '@/components/Login';
+import { InicioPage } from '@/components/InicioPage';
 import { AdminDashboard } from '@/components/AdminDashboard';
 import { AdminShell } from '@/components/AdminShell';
 import { SolicitacoesPage } from '@/components/SolicitacoesPage';
@@ -10,12 +13,15 @@ import { ServicosPage } from '@/components/ServicosPage';
 import { FinanceiroPage } from '@/components/FinanceiroPage';
 import { ConfiguracoesPage } from '@/components/ConfiguracoesPage';
 import { ClienteDashboard } from '@/components/ClienteDashboard';
+import { useTema } from '@/components/ThemeRegistry';
 import type { SecaoAdmin, Usuario } from '@/types';
 
 export function AppMain() {
+  const { modo, alternarTema } = useTema();
   const [hidratado, setHidratado] = useState(false);
   const [usuario, setUsuario] = useState<Usuario | null>(null);
-  const [secaoAdmin, setSecaoAdmin] = useState<SecaoAdmin>('agenda');
+  const [secaoAdmin, setSecaoAdmin] = useState<SecaoAdmin>('inicio');
+  const [buscaPaciente, setBuscaPaciente] = useState('');
   const [pendentesCount, setPendentesCount] = useState(0);
   const [avisoSessao, setAvisoSessao] = useState('');
 
@@ -33,7 +39,8 @@ export function AppMain() {
 
     function handleSessaoExpirada(event: Event) {
       const customEvent = event as CustomEvent<string>;
-      setSecaoAdmin('agenda');
+      setSecaoAdmin('inicio');
+      setBuscaPaciente('');
       setPendentesCount(0);
       setUsuario(null);
       setAvisoSessao(
@@ -55,10 +62,23 @@ export function AppMain() {
   function sair() {
     localStorage.removeItem('token');
     localStorage.removeItem('usuario');
-    setSecaoAdmin('agenda');
+    setSecaoAdmin('inicio');
+    setBuscaPaciente('');
     setPendentesCount(0);
     setAvisoSessao('');
     setUsuario(null);
+  }
+
+  function trocarSecao(novaSecao: SecaoAdmin) {
+    if (novaSecao !== 'pacientes') {
+      setBuscaPaciente('');
+    }
+    setSecaoAdmin(novaSecao);
+  }
+
+  function abrirPacientePelaBusca(nomePaciente: string) {
+    setBuscaPaciente(nomePaciente);
+    setSecaoAdmin('pacientes');
   }
 
   if (!hidratado) {
@@ -79,29 +99,36 @@ export function AppMain() {
         usuario={usuario}
         onSair={sair}
         secaoAtiva={secaoAdmin}
-        onTrocarSecao={setSecaoAdmin}
+        onTrocarSecao={trocarSecao}
+        onSelecionarPaciente={abrirPacientePelaBusca}
         pendentesCount={pendentesCount}
       >
-        {secaoAdmin === 'agenda' ? (
+        {secaoAdmin === 'inicio' ? (
+          <InicioPage
+            usuario={usuario}
+            onNavegar={trocarSecao}
+            onAtualizarPendentes={setPendentesCount}
+          />
+        ) : secaoAdmin === 'agenda' ? (
           <AdminDashboard
             onAtualizarPendentes={setPendentesCount}
-            onAbrirSolicitacoes={() => setSecaoAdmin('solicitacoes')}
+            onAbrirSolicitacoes={() => trocarSecao('solicitacoes')}
           />
         ) : secaoAdmin === 'solicitacoes' ? (
           <SolicitacoesPage
             onAtualizarPendentes={setPendentesCount}
-            onIrParaAgenda={() => setSecaoAdmin('agenda')}
+            onIrParaAgenda={() => trocarSecao('agenda')}
           />
         ) : secaoAdmin === 'servicos' ? (
           <ServicosPage />
         ) : secaoAdmin === 'financeiro' ? (
           <FinanceiroPage
-            onAbrirConfiguracoes={() => setSecaoAdmin('configuracoes')}
+            onAbrirConfiguracoes={() => trocarSecao('configuracoes')}
           />
         ) : secaoAdmin === 'configuracoes' ? (
           <ConfiguracoesPage />
         ) : (
-          <PacientesPage />
+          <PacientesPage buscaInicial={buscaPaciente} />
         )}
       </AdminShell>
     );
@@ -133,6 +160,28 @@ export function AppMain() {
           </div>
 
           <div className="client-user-actions">
+            <button
+              type="button"
+              className="shell-theme-btn"
+              onClick={alternarTema}
+              aria-label={
+                modo === 'dark'
+                  ? 'Alternar para modo claro'
+                  : 'Alternar para modo escuro'
+              }
+              title={
+                modo === 'dark'
+                  ? 'Alternar para modo claro'
+                  : 'Alternar para modo escuro'
+              }
+            >
+              {modo === 'dark' ? (
+                <LightModeOutlinedIcon sx={{ fontSize: 18 }} />
+              ) : (
+                <DarkModeOutlinedIcon sx={{ fontSize: 18 }} />
+              )}
+            </button>
+
             <div className="client-user-pill">
               <span className="client-user-avatar">
                 {usuario.nome.charAt(0).toUpperCase()}

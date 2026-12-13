@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { ehHorarioPassadoLocal, obterDataLocal } from '@/lib/agendaTempo';
 import type { FormaPagamento, HorarioAgenda, StatusPagamento } from '@/types';
 
 const CONFIRMACAO_INFO = {
@@ -156,8 +157,13 @@ export function SessaoDrawer({
 
   if (!horario) return null;
 
+  const hoje = obterDataLocal();
   const ocupado = ['pendente', 'ocupado', 'aprovado'].includes(horario.status);
   const temAgendamento = horario.status === 'ocupado' && Boolean(horario.agendamento_id);
+  const horarioEncerrado =
+    horario.status === 'encerrado' ||
+    (horario.status === 'livre' &&
+      ehHorarioPassadoLocal(horario.data, horario.hora_inicio));
   const presencaInfo =
     temAgendamento && horario.presenca_status && horario.presenca_status !== 'pendente'
       ? PRESENCA_INFO[horario.presenca_status]
@@ -243,7 +249,8 @@ export function SessaoDrawer({
           <div>
             <span className="label-clean">Detalhes do horário</span>
             <h3 className="section-title" style={{ marginTop: '4px', marginBottom: '4px' }}>
-              {horario.cliente_nome || 'Horário disponível'}
+              {horario.cliente_nome ||
+                (horarioEncerrado ? 'Horário encerrado' : 'Horário disponível')}
             </h3>
             <p className="section-subtitle" style={{ margin: 0 }}>
               {formatarDataCompleta(horario.data)} •{' '}
@@ -276,13 +283,22 @@ export function SessaoDrawer({
           )}
         </div>
 
-        {horario.status === 'livre' && (
+        {horario.status === 'livre' && !horarioEncerrado && (
           <div className="drawer-section">
             <span className="drawer-section-title">Reserva rápida</span>
             <p className="drawer-helper">Esta vaga está disponível na agenda. Você pode reservá-la diretamente para um paciente.</p>
             <button type="button" className="btn-royal" style={{ width: '100%' }} onClick={() => onAbrirReserva(horario)}>
               + Agendar paciente neste horário
             </button>
+          </div>
+        )}
+
+        {horarioEncerrado && !temAgendamento && (
+          <div className="drawer-section">
+            <span className="drawer-section-title">Agenda encerrada</span>
+            <p className="drawer-helper">
+              Este horário já passou e foi encerrado automaticamente. Novos agendamentos não são permitidos em datas ou períodos encerrados.
+            </p>
           </div>
         )}
 
@@ -410,34 +426,36 @@ export function SessaoDrawer({
           </>
         )}
 
-        <div className="drawer-section">
-          <div className="drawer-section-header">
-            <span className="drawer-section-title">Reagendar / editar horário</span>
-            {!editando && <button type="button" className="btn-neutro" onClick={iniciarEdicao}>Alterar data/hora</button>}
+        {!horarioEncerrado && (
+          <div className="drawer-section">
+            <div className="drawer-section-header">
+              <span className="drawer-section-title">Reagendar / editar horário</span>
+              {!editando && <button type="button" className="btn-neutro" onClick={iniciarEdicao}>Alterar data/hora</button>}
+            </div>
+            {editando && (
+              <form onSubmit={handleSubmitEdicao} className="drawer-edit-form">
+                <div>
+                  <label className="label-clean" htmlFor="drawer-edit-data">Data</label>
+                  <input id="drawer-edit-data" className="input-clean" type="date" required min={hoje} value={editData} onChange={(e) => setEditData(e.target.value)} />
+                </div>
+                <div className="drawer-time-grid">
+                  <div>
+                    <label className="label-clean" htmlFor="drawer-edit-inicio">Início</label>
+                    <input id="drawer-edit-inicio" className="input-clean" type="time" required value={editInicio} onChange={(e) => setEditInicio(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="label-clean" htmlFor="drawer-edit-fim">Fim</label>
+                    <input id="drawer-edit-fim" className="input-clean" type="time" required value={editFim} onChange={(e) => setEditFim(e.target.value)} />
+                  </div>
+                </div>
+                <div className="drawer-presence-grid">
+                  <button type="button" className="btn-neutro" disabled={enviando} onClick={() => setEditando(false)}>Cancelar</button>
+                  <button type="submit" className="btn-aprovar" disabled={enviando}>{enviando ? 'Salvando...' : 'Salvar alteração'}</button>
+                </div>
+              </form>
+            )}
           </div>
-          {editando && (
-            <form onSubmit={handleSubmitEdicao} className="drawer-edit-form">
-              <div>
-                <label className="label-clean" htmlFor="drawer-edit-data">Data</label>
-                <input id="drawer-edit-data" className="input-clean" type="date" required value={editData} onChange={(e) => setEditData(e.target.value)} />
-              </div>
-              <div className="drawer-time-grid">
-                <div>
-                  <label className="label-clean" htmlFor="drawer-edit-inicio">Início</label>
-                  <input id="drawer-edit-inicio" className="input-clean" type="time" required value={editInicio} onChange={(e) => setEditInicio(e.target.value)} />
-                </div>
-                <div>
-                  <label className="label-clean" htmlFor="drawer-edit-fim">Fim</label>
-                  <input id="drawer-edit-fim" className="input-clean" type="time" required value={editFim} onChange={(e) => setEditFim(e.target.value)} />
-                </div>
-              </div>
-              <div className="drawer-presence-grid">
-                <button type="button" className="btn-neutro" disabled={enviando} onClick={() => setEditando(false)}>Cancelar</button>
-                <button type="submit" className="btn-aprovar" disabled={enviando}>{enviando ? 'Salvando...' : 'Salvar alteração'}</button>
-              </div>
-            </form>
-          )}
-        </div>
+        )}
 
         <div className="drawer-danger-zone">
           <span className="drawer-section-title">Gerenciar vaga</span>

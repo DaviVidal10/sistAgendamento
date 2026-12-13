@@ -1,6 +1,7 @@
 'use client';
 
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
+import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
@@ -9,6 +10,11 @@ import AttachMoneyOutlinedIcon from '@mui/icons-material/AttachMoneyOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import MenuOutlinedIcon from '@mui/icons-material/MenuOutlined';
+import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import { useTema } from '@/components/ThemeRegistry';
+import { CommandPalette } from '@/components/CommandPalette';
 import type { SecaoAdmin, Usuario } from '@/types';
 
 interface MenuItem {
@@ -22,6 +28,12 @@ const GRUPOS_MENU: Array<{ titulo: string; itens: MenuItem[] }> = [
   {
     titulo: 'Rotina',
     itens: [
+      {
+        id: 'inicio',
+        label: 'Início',
+        descricao: 'Visão geral do dia, pendências e pulso do mês',
+        disponivel: true,
+      },
       {
         id: 'agenda',
         label: 'Agenda',
@@ -72,6 +84,8 @@ const TODOS_ITENS_MENU = GRUPOS_MENU.flatMap((grupo) => grupo.itens);
 function IconeMenu({ id }: { id: SecaoAdmin }) {
   const sx = { fontSize: 19 };
   switch (id) {
+    case 'inicio':
+      return <DashboardOutlinedIcon sx={sx} />;
     case 'agenda':
       return <CalendarMonthOutlinedIcon sx={sx} />;
     case 'solicitacoes':
@@ -87,11 +101,22 @@ function IconeMenu({ id }: { id: SecaoAdmin }) {
   }
 }
 
+function formatarDataHojePTBR(): string {
+  const texto = new Date().toLocaleDateString('pt-BR', {
+    weekday: 'long',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  });
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
 interface AdminShellProps {
   usuario: Usuario;
   onSair: () => void;
   secaoAtiva: SecaoAdmin;
   onTrocarSecao: (secao: SecaoAdmin) => void;
+  onSelecionarPaciente?: (nomePaciente: string) => void;
   pendentesCount?: number;
   children: ReactNode;
 }
@@ -101,26 +126,43 @@ export function AdminShell({
   onSair,
   secaoAtiva,
   onTrocarSecao,
+  onSelecionarPaciente,
   pendentesCount = 0,
   children,
 }: AdminShellProps) {
+  const { modo, alternarTema } = useTema();
   const [menuMobileAberto, setMenuMobileAberto] = useState(false);
+  const [buscaRapidaAberta, setBuscaRapidaAberta] = useState(false);
 
   const itemAtual =
     TODOS_ITENS_MENU.find((item) => item.id === secaoAtiva) ||
     TODOS_ITENS_MENU[0];
 
-  const [dataHojeFormatada] = useState(() =>
-    new Date().toLocaleDateString('pt-BR', {
-      weekday: 'long',
-      day: '2-digit',
-      month: 'long',
-      year: 'numeric',
-    })
-  );
+  const [dataHojeFormatada] = useState(() => formatarDataHojePTBR());
+
+  useEffect(() => {
+    function handleAtalhoTeclado(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setBuscaRapidaAberta((atual) => !atual);
+      }
+    }
+
+    window.addEventListener('keydown', handleAtalhoTeclado);
+    return () => window.removeEventListener('keydown', handleAtalhoTeclado);
+  }, []);
 
   function selecionarSecao(id: SecaoAdmin) {
     onTrocarSecao(id);
+    setMenuMobileAberto(false);
+  }
+
+  function handleSelecionarPaciente(nomePaciente: string) {
+    if (onSelecionarPaciente) {
+      onSelecionarPaciente(nomePaciente);
+    } else {
+      onTrocarSecao('pacientes');
+    }
     setMenuMobileAberto(false);
   }
 
@@ -154,9 +196,39 @@ export function AdminShell({
           <strong>{itemAtual.label}</strong>
         </div>
 
-        <button type="button" className="btn-neutro" onClick={onSair}>
-          Sair
-        </button>
+        <div className="admin-mobile-actions">
+          <button
+            type="button"
+            className="shell-icon-btn"
+            onClick={() => setBuscaRapidaAberta(true)}
+            aria-label="Busca rápida"
+            title="Busca rápida (Ctrl+K)"
+          >
+            <SearchOutlinedIcon sx={{ fontSize: 18 }} />
+          </button>
+
+          <button
+            type="button"
+            className="shell-icon-btn"
+            onClick={alternarTema}
+            aria-label={
+              modo === 'dark'
+                ? 'Alternar para modo claro'
+                : 'Alternar para modo escuro'
+            }
+            title={modo === 'dark' ? 'Modo claro' : 'Modo escuro'}
+          >
+            {modo === 'dark' ? (
+              <LightModeOutlinedIcon sx={{ fontSize: 18 }} />
+            ) : (
+              <DarkModeOutlinedIcon sx={{ fontSize: 18 }} />
+            )}
+          </button>
+
+          <button type="button" className="btn-neutro" onClick={onSair}>
+            Sair
+          </button>
+        </div>
       </header>
 
       {menuMobileAberto && (
@@ -261,13 +333,56 @@ export function AdminShell({
             <p className="admin-page-subtitle">{itemAtual.descricao}</p>
           </div>
 
-          <span className="admin-date-chip">{dataHojeFormatada}</span>
+          <div className="admin-header-tools">
+            <button
+              type="button"
+              className="shell-search-trigger"
+              onClick={() => setBuscaRapidaAberta(true)}
+              aria-label="Abrir busca rápida (Ctrl+K)"
+            >
+              <SearchOutlinedIcon sx={{ fontSize: 16 }} />
+              <span>Buscar...</span>
+              <kbd className="cmd-kbd">Ctrl K</kbd>
+            </button>
+
+            <button
+              type="button"
+              className="shell-theme-btn"
+              onClick={alternarTema}
+              aria-label={
+                modo === 'dark'
+                  ? 'Alternar para modo claro'
+                  : 'Alternar para modo escuro'
+              }
+              title={
+                modo === 'dark'
+                  ? 'Alternar para modo claro'
+                  : 'Alternar para modo escuro'
+              }
+            >
+              {modo === 'dark' ? (
+                <LightModeOutlinedIcon sx={{ fontSize: 18 }} />
+              ) : (
+                <DarkModeOutlinedIcon sx={{ fontSize: 18 }} />
+              )}
+            </button>
+
+            <span className="admin-date-chip">{dataHojeFormatada}</span>
+          </div>
         </header>
 
         <div className="admin-page-body view-enter" key={secaoAtiva}>
           {children}
         </div>
       </main>
+
+      <CommandPalette
+        aberto={buscaRapidaAberta}
+        onFechar={() => setBuscaRapidaAberta(false)}
+        onNavegar={selecionarSecao}
+        onSelecionarPaciente={handleSelecionarPaciente}
+        onSair={onSair}
+      />
     </div>
   );
 }

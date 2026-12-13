@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
+import { ehHorarioDisponivelParaAdmin } from '@/lib/agendaTempo';
 import type { HorarioAgenda } from '@/types';
 
 function obterStatusOcupado(status: string): boolean {
@@ -81,10 +82,21 @@ export function CalendarioMensal({
       <div className="cal-days-grid">
         {diasCalendario.map((item, indice) => {
           if (!item) return <div key={`vazio-${indice}`} />;
-          const temVaga = item.horarios.some((h) => h.status === 'livre');
-          const temOcupado = item.horarios.some((h) => obterStatusOcupado(h.status));
+          const ehPassado = item.data < hoje;
+          const temVaga =
+            !ehPassado &&
+            item.horarios.some((h) => ehHorarioDisponivelParaAdmin(h));
+          const qtdOcupados = item.horarios.filter((h) =>
+            obterStatusOcupado(h.status)
+          ).length;
+          const temOcupado = qtdOcupados > 0;
           const selecionado = item.data === dataSelecionada;
           const ehHoje = item.data === hoje;
+          const tituloDia = ehPassado
+            ? temOcupado
+              ? `${qtdOcupados} atendimento(s) registrado(s) (data encerrada)`
+              : 'Agenda encerrada (sem atendimentos)'
+            : `${item.horarios.filter((h) => h.status !== 'encerrado').length} horário(s)`;
 
           return (
             <button
@@ -92,6 +104,7 @@ export function CalendarioMensal({
               key={item.data}
               className={[
                 'cal-day',
+                ehPassado ? 'passado' : '',
                 temVaga ? 'tem-vaga' : '',
                 temOcupado ? 'tem-ocupado' : '',
                 selecionado ? 'selecionado' : '',
@@ -99,7 +112,7 @@ export function CalendarioMensal({
                 .filter(Boolean)
                 .join(' ')}
               onClick={() => onSelecionarDia(item.data)}
-              title={`${item.horarios.length} horário(s)`}
+              title={tituloDia}
             >
               <span>{item.dia}</span>
               {ehHoje && <span style={{ fontSize: '9px', display: 'block' }}>Hoje</span>}

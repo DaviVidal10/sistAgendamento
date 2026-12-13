@@ -1,7 +1,12 @@
 import { DataTypes, Model, Optional } from 'sequelize';
 import sequelize from '../config/database';
 
-export type StatusHorario = 'livre' | 'pendente' | 'ocupado' | 'cancelado';
+export type StatusHorario =
+  | 'livre'
+  | 'pendente'
+  | 'ocupado'
+  | 'cancelado'
+  | 'encerrado';
 
 export interface HorarioDisponivelAttributes {
   id: number;

@@ -1,5 +1,10 @@
 export type TipoUsuario = 'admin' | 'cliente';
-export type StatusHorario = 'livre' | 'pendente' | 'ocupado' | 'cancelado';
+export type StatusHorario =
+  | 'livre'
+  | 'pendente'
+  | 'ocupado'
+  | 'cancelado'
+  | 'encerrado';
 export type StatusAgendamento = 'pendente' | 'aprovado' | 'recusado';
 export type StatusConfirmacao = 'aguardando' | 'confirmado' | 'remarcar';
 export type StatusPresenca = 'pendente' | 'concluida' | 'falta';
@@ -18,6 +23,7 @@ export type SituacaoFinanceira =
   | 'a_receber'
   | 'previsto';
 export type SecaoAdmin =
+  | 'inicio'
   | 'agenda'
   | 'solicitacoes'
   | 'pacientes'
