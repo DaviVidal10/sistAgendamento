@@ -20,6 +20,7 @@ interface LancamentoRow {
   pagamento_status: string;
   forma_pagamento: string | null;
   pago_em: string | null;
+  cobranca_enviada_em?: string | null;
   recorrente: boolean;
   valor_cobrado_centavos: number;
   servico_id: number | null;
@@ -194,6 +195,7 @@ class FinanceiroController {
             a.pagamento_status,
             a.forma_pagamento,
             a.pago_em,
+            a.cobranca_enviada_em,
             a.recorrente,
             COALESCE(a.valor_cobrado_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos,
             a.servico_id,
@@ -293,6 +295,8 @@ class FinanceiroController {
             total_previsto_centavos: 0,
             agendamentos_a_receber_ids: [],
             agendamentos_pendentes_mes_ids: [],
+            ultima_confirmacao_pagamento_em: null as string | null,
+            cobranca_enviada_em: null as string | null,
           });
         }
 
@@ -309,9 +313,31 @@ class FinanceiroController {
           presenca_status: row.presenca_status,
           pagamento_status: row.pagamento_status,
           forma_pagamento: row.forma_pagamento,
+          pago_em: row.pago_em,
+          cobranca_enviada_em: row.cobranca_enviada_em || null,
           valor_cobrado_centavos: valor,
           situacao_financeira: classificacao.situacao,
         });
+
+        if (row.pago_em) {
+          if (
+            !grupo.ultima_confirmacao_pagamento_em ||
+            new Date(row.pago_em).getTime() >
+              new Date(grupo.ultima_confirmacao_pagamento_em).getTime()
+          ) {
+            grupo.ultima_confirmacao_pagamento_em = row.pago_em;
+          }
+        }
+
+        if (row.cobranca_enviada_em && row.pagamento_status === 'pendente') {
+          if (
+            !grupo.cobranca_enviada_em ||
+            new Date(row.cobranca_enviada_em).getTime() >
+              new Date(grupo.cobranca_enviada_em).getTime()
+          ) {
+            grupo.cobranca_enviada_em = row.cobranca_enviada_em;
+          }
+        }
 
         grupo.qtd_sessoes_mes++;
         grupo.datas_todas.push(dataCurta);
@@ -530,6 +556,77 @@ class FinanceiroController {
     }
   }
 
+  async marcarCobrancaEnviadaMes(
+    req: Request,
+    res: Response
+  ): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
+    const { clienteId } = req.params;
+    const { mes } = req.body || {};
+
+    if (typeof mes !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) {
+      return res
+        .status(400)
+        .json({ message: 'Informe o mês no formato YYYY-MM.' });
+    }
+
+    const clienteIdNum = Number(clienteId);
+    if (!Number.isInteger(clienteIdNum) || clienteIdNum <= 0) {
+      return res.status(400).json({ message: 'Paciente inválido.' });
+    }
+
+    const [anoStr, mesStr] = mes.split('-');
+    const inicioMes = `${anoStr}-${mesStr}-01`;
+    const fimExclusivo = formatarDataSQL(
+      new Date(Number(anoStr), Number(mesStr), 1)
+    );
+
+    try {
+      const atualizadas = await sequelize.query<{
+        id: number;
+        cobranca_enviada_em: string;
+      }>(
+        `UPDATE agendamentos a
+         SET cobranca_enviada_em = NOW(),
+             atualizado_em = NOW()
+         FROM horarios_disponiveis h
+         WHERE h.id = a.horario_id
+           AND h.tenant_id = :tenantId
+           AND a.tenant_id = :tenantId
+           AND a.cliente_id = :clienteId
+           AND a.status = 'aprovado'
+           AND a.pagamento_status = 'pendente'
+           AND h.status != 'cancelado'
+           AND h.data >= :inicioMes::date
+           AND h.data < :fimExclusivo::date
+         RETURNING a.id, a.cobranca_enviada_em`,
+        {
+          replacements: {
+            tenantId,
+            clienteId: clienteIdNum,
+            inicioMes,
+            fimExclusivo,
+          },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      return res.status(200).json({
+        message:
+          atualizadas.length > 0
+            ? 'Envio de cobrança registrado.'
+            : 'Nenhuma sessão pendente para marcar neste mês.',
+        atualizadas: atualizadas.length,
+        cobranca_enviada_em: atualizadas[0]?.cobranca_enviada_em || null,
+      });
+    } catch (error) {
+      console.error('Erro ao registrar envio de cobrança mensal:', error);
+      return res.status(500).json({
+        message: 'Erro ao registrar envio de cobrança mensal.',
+      });
+    }
+  }
+
   async exportarExcel(req: Request, res: Response): Promise<Response> {
     const tenantId = req.usuario!.tenant_id;
     const agora = new Date();
@@ -556,6 +653,7 @@ class FinanceiroController {
           a.presenca_status,
           a.pagamento_status,
           COALESCE(a.forma_pagamento, '-') AS forma_pagamento,
+          TO_CHAR(a.pago_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS pago_em,
           COALESCE(a.valor_cobrado_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos
         FROM agendamentos a
         JOIN horarios_disponiveis h ON h.id = a.horario_id AND h.tenant_id = :tenantId
@@ -581,6 +679,7 @@ class FinanceiroController {
         Comparecimento: r.presenca_status,
         Pagamento: r.pagamento_status,
         Forma: r.forma_pagamento,
+        'Pago em': r.pago_em || '-',
         'Valor (R$)': Number(
           (Number(r.valor_cobrado_centavos || 0) / 100).toFixed(2)
         ),

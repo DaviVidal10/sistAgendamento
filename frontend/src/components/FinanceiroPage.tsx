@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
+import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import { api } from '@/lib/api';
 import { montarMensagemFechamento } from '@/lib/fechamento';
 import { exportarParaExcel } from '@/lib/exportarExcel';
@@ -91,6 +92,33 @@ function formatarDataBR(dataStr?: string): string {
 
 function formatarHora(hora?: string): string {
   return hora?.slice(0, 5) || '';
+}
+
+function formatarDataCurtaIso(iso?: string | null): string {
+  if (!iso) return '';
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return '';
+  return data.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+}
+
+function formatarDataCompletaIso(iso?: string | null): string {
+  if (!iso) return '';
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return '';
+  return data.toLocaleDateString('pt-BR');
+}
+
+function formatarDataHoraIso(iso?: string | null): string {
+  if (!iso) return '';
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return '';
+  return data.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 function formatarListaDatasBR(datas: string[]): string {
@@ -212,6 +240,7 @@ export function FinanceiroPage({ onAbrirConfiguracoes }: { onAbrirConfiguracoes?
       Situação: l.situacao_financeira,
       Pagamento: l.pagamento_status,
       Forma: l.forma_pagamento ? FORMA_LABELS[l.forma_pagamento] || l.forma_pagamento : '-',
+      'Pago em': formatarDataCompletaIso(l.pago_em) || '-',
       'Valor (R$)': Number((Number(l.valor_cobrado_centavos || 0) / 100).toFixed(2)),
     }));
     exportarParaExcel(dados, `Financeiro ${mesSelecionado}`, `financeiro-${mesSelecionado}.xlsx`);
@@ -235,13 +264,38 @@ export function FinanceiroPage({ onAbrirConfiguracoes }: { onAbrirConfiguracoes?
     });
   }
 
-  async function handleCopiarTexto(texto: string) {
+  async function registrarCobrancaEnviada(grupo: FinanceiroPacienteGrupo) {
+    if (grupo.agendamentos_pendentes_mes_ids.length === 0) return;
+    try {
+      const res = await api<{ cobranca_enviada_em?: string | null }>(
+        `/agenda/financeiro/paciente/${grupo.cliente_id}/cobranca-enviada`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ mes: mesSelecionado }),
+        }
+      );
+      if (res.cobranca_enviada_em) {
+        setPorPaciente((anterior) =>
+          anterior.map((p) =>
+            p.cliente_id === grupo.cliente_id
+              ? { ...p, cobranca_enviada_em: res.cobranca_enviada_em }
+              : p
+          )
+        );
+      }
+    } catch {
+      // Registro silencioso: não bloqueia o envio no WhatsApp nem a cópia do texto.
+    }
+  }
+
+  async function handleCopiarResumoPaciente(grupo: FinanceiroPacienteGrupo, texto: string) {
     try {
       await navigator.clipboard.writeText(texto);
       mostrarFeedback('Resumo mensal copiado!');
     } catch {
       mostrarFeedback(texto);
     }
+    void registrarCobrancaEnviada(grupo);
   }
 
   function abrirModalEditar(item: FinanceiroLancamento) {
@@ -430,7 +484,27 @@ export function FinanceiroPage({ onAbrirConfiguracoes }: { onAbrirConfiguracoes?
                       <div className="finance-patient-info">
                         <div className="finance-row-top">
                           <strong className="slot-paciente">{grupo.cliente_nome}</strong>
-                          <span className={`pag-pill ${statusInfo.classe}`}>{statusInfo.label}</span>
+                          <span
+                            className={`pag-pill ${statusInfo.classe}`}
+                            title={
+                              grupo.status_mes === 'quitado' && grupo.ultima_confirmacao_pagamento_em
+                                ? `Pagamento confirmado em ${formatarDataHoraIso(grupo.ultima_confirmacao_pagamento_em)}`
+                                : undefined
+                            }
+                          >
+                            {statusInfo.label}
+                            {grupo.status_mes === 'quitado' && grupo.ultima_confirmacao_pagamento_em
+                              ? ` • ${formatarDataCurtaIso(grupo.ultima_confirmacao_pagamento_em)}`
+                              : ''}
+                          </span>
+                          {grupo.status_mes !== 'quitado' && grupo.cobranca_enviada_em && (
+                            <span
+                              className="pag-pill pag-cobranca"
+                              title={`Cobrança enviada em ${formatarDataHoraIso(grupo.cobranca_enviada_em)}`}
+                            >
+                              Cobrança enviada • {formatarDataCurtaIso(grupo.cobranca_enviada_em)}
+                            </span>
+                          )}
                           <span className="private-note-time">
                             {grupo.qtd_sessoes_mes} sessão(ões) no mês
                             {grupo.qtd_concluidas > 0 ? ` • ${grupo.qtd_concluidas} concluída(s)` : ''}
@@ -462,9 +536,38 @@ export function FinanceiroPage({ onAbrirConfiguracoes }: { onAbrirConfiguracoes?
                         </div>
                         <div className="finance-row-actions">
                           {grupo.total_previsto_centavos > 0 && (linkWhats ? (
-                            <a className="btn-whatsapp" href={linkWhats} target="_blank" rel="noreferrer" title="Abrir WhatsApp com o resumo mensal pronto">Enviar fechamento</a>
+                            <>
+                              <a
+                                className="btn-whatsapp"
+                                href={linkWhats}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Abrir WhatsApp com o resumo mensal pronto"
+                                onClick={() => { void registrarCobrancaEnviada(grupo); }}
+                              >
+                                Enviar fechamento
+                              </a>
+                              <button
+                                type="button"
+                                className="btn-neutro"
+                                onClick={() => handleCopiarResumoPaciente(grupo, textoFechamento)}
+                                title="Copiar texto do resumo mensal"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                              >
+                                <ContentCopyOutlinedIcon sx={{ fontSize: 15 }} />
+                                Copiar
+                              </button>
+                            </>
                           ) : (
-                            <button type="button" className="btn-neutro" onClick={() => handleCopiarTexto(textoFechamento)}>Copiar resumo</button>
+                            <button
+                              type="button"
+                              className="btn-neutro"
+                              onClick={() => handleCopiarResumoPaciente(grupo, textoFechamento)}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                            >
+                              <ContentCopyOutlinedIcon sx={{ fontSize: 15 }} />
+                              Copiar resumo
+                            </button>
                           ))}
                           {podeQuitar && (
                             <button type="button" className="btn-aprovar" disabled={salvandoId === `pac-${grupo.cliente_id}`} onClick={() => abrirModalQuitarMes(grupo)}>✓ Quitar mês</button>
@@ -507,7 +610,10 @@ export function FinanceiroPage({ onAbrirConfiguracoes }: { onAbrirConfiguracoes?
                 const semValor = item.situacao_financeira === 'sem_valor';
                 const prevista = item.situacao_financeira === 'previsto';
                 const faltaNaoCobrada = item.situacao_financeira === 'falta_nao_cobrada';
-                const pillLabel = pago ? `✓ Pago${item.forma_pagamento ? ` • ${FORMA_LABELS[item.forma_pagamento] || item.forma_pagamento}` : ''}` : isento ? 'Isento' : semValor ? 'Sem valor' : faltaNaoCobrada ? 'Falta (não cobrada)' : prevista ? 'Prevista' : 'A receber';
+                const dataPagoCurta = pago ? formatarDataCurtaIso(item.pago_em) : '';
+                const pillLabel = pago
+                  ? `✓ Pago${item.forma_pagamento ? ` • ${FORMA_LABELS[item.forma_pagamento] || item.forma_pagamento}` : ''}${dataPagoCurta ? ` • ${dataPagoCurta}` : ''}`
+                  : isento ? 'Isento' : semValor ? 'Sem valor' : faltaNaoCobrada ? 'Falta (não cobrada)' : prevista ? 'Prevista' : 'A receber';
                 const pillClass = pago ? 'pag-pago' : isento || semValor || faltaNaoCobrada ? 'pag-isento' : prevista ? 'pag-previsto' : 'pag-pendente';
                 return (
                   <div key={item.agendamento_id} className="finance-row">
@@ -522,7 +628,12 @@ export function FinanceiroPage({ onAbrirConfiguracoes }: { onAbrirConfiguracoes?
                     </div>
                     <div className="finance-row-right">
                       <strong className="finance-row-amount slot-hora">{isento ? 'Isento' : semValor ? 'R$ 0,00' : formatarMoeda(item.valor_cobrado_centavos)}</strong>
-                      <span className={`pag-pill ${pillClass}`}>{pillLabel}</span>
+                      <span
+                        className={`pag-pill ${pillClass}`}
+                        title={pago && item.pago_em ? `Confirmado em ${formatarDataHoraIso(item.pago_em)}` : undefined}
+                      >
+                        {pillLabel}
+                      </span>
                       <div className="finance-row-actions">
                         {!isento && !semValor && (
                           <button type="button" className={pago ? 'btn-neutro' : 'btn-aprovar'} disabled={salvandoId === item.agendamento_id} onClick={() => handleAlternarPagoRapido(item)}>

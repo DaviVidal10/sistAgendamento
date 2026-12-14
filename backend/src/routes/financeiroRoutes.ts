@@ -13,5 +13,8 @@ router.get('/exportar', (req, res) =>
 router.patch('/paciente/:clienteId/pagar-mes', (req, res) =>
   FinanceiroController.quitarMesPaciente(req, res)
 );
+router.patch('/paciente/:clienteId/cobranca-enviada', (req, res) =>
+  FinanceiroController.marcarCobrancaEnviadaMes(req, res)
+);
 
 export default router;

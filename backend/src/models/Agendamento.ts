@@ -24,6 +24,7 @@ export interface AgendamentoAttributes {
   pagamento_status: StatusPagamento;
   forma_pagamento: FormaPagamento | null;
   pago_em: Date | null;
+  cobranca_enviada_em: Date | null;
   recorrente: boolean;
   atualizado_em: Date;
 }
@@ -44,6 +45,7 @@ export type AgendamentoCreationAttributes = Optional<
   | 'pagamento_status'
   | 'forma_pagamento'
   | 'pago_em'
+  | 'cobranca_enviada_em'
   | 'recorrente'
   | 'atualizado_em'
 >;
@@ -68,6 +70,7 @@ class Agendamento
   declare pagamento_status: StatusPagamento;
   declare forma_pagamento: FormaPagamento | null;
   declare pago_em: Date | null;
+  declare cobranca_enviada_em: Date | null;
   declare recorrente: boolean;
   declare atualizado_em: Date;
 
@@ -161,6 +164,10 @@ Agendamento.init(
       allowNull: true,
     },
     pago_em: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+    cobranca_enviada_em: {
       type: DataTypes.DATE,
       allowNull: true,
     },

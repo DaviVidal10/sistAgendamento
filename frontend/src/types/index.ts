@@ -179,6 +179,7 @@ export interface FinanceiroLancamento {
   pagamento_status: StatusPagamento;
   forma_pagamento: FormaPagamento | null;
   pago_em: string | null;
+  cobranca_enviada_em?: string | null;
   recorrente: boolean;
   valor_cobrado_centavos: number;
   servico_id: number | null;
@@ -204,6 +205,8 @@ export interface FinanceiroPacienteGrupo {
     presenca_status: StatusPresenca;
     pagamento_status: StatusPagamento;
     forma_pagamento: FormaPagamento | null;
+    pago_em?: string | null;
+    cobranca_enviada_em?: string | null;
     valor_cobrado_centavos: number;
     situacao_financeira: SituacaoFinanceira;
   }>;
@@ -220,6 +223,8 @@ export interface FinanceiroPacienteGrupo {
   total_previsto_centavos: number;
   agendamentos_a_receber_ids: number[];
   agendamentos_pendentes_mes_ids: number[];
+  ultima_confirmacao_pagamento_em?: string | null;
+  cobranca_enviada_em?: string | null;
   status_mes: 'aberto' | 'parcial' | 'previsto' | 'sem_valor' | 'quitado';
 }
 
