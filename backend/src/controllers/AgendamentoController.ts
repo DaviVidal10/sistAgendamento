@@ -178,6 +178,10 @@ class AgendamentoController {
           a.servico_id,
           s.nome AS servico_nome,
           s.valor_centavos AS servico_valor_centavos,
+          COALESCE(a.valor_cobrado_centavos, u.valor_sessao_padrao_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos,
+          a.pagamento_status,
+          a.forma_pagamento,
+          a.pago_em,
           a.status,
           a.confirmacao_status,
           a.presenca_status,
@@ -190,6 +194,7 @@ class AgendamentoController {
           h.status AS status_horario
         FROM agendamentos a
         JOIN horarios_disponiveis h ON h.id = a.horario_id AND h.tenant_id = :tenantId
+        JOIN usuarios u ON u.id = a.cliente_id AND u.tenant_id = :tenantId
         LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = :tenantId
         WHERE a.tenant_id = :tenantId
           AND a.cliente_id = :clienteId

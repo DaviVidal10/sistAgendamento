@@ -61,6 +61,20 @@ function formatarMoedaCurta(centavos?: number | null): string {
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
+function formatarMoedaCheia(centavos?: number | null): string {
+  return (Number(centavos || 0) / 100).toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+function formatarDataCurtaIso(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+}
+
 export function ClienteDashboard() {
   const hoje = obterDataLocal();
 
@@ -183,6 +197,43 @@ export function ClienteDashboard() {
     }
     return meusAgendamentos.slice().sort((a, b) => b.id - a.id);
   }, [meusAgendamentos, filtroHistorico, hoje]);
+
+  const resumoFinanceiroMes = useMemo(() => {
+    const mesAtualPrefixo = hoje.slice(0, 7);
+    let pagoCentavos = 0;
+    let qtdPagas = 0;
+    let emAbertoCentavos = 0;
+    let qtdEmAberto = 0;
+
+    for (const ag of meusAgendamentos) {
+      if (
+        ag.status !== 'aprovado' ||
+        ag.status_horario === 'cancelado' ||
+        !ag.data.startsWith(mesAtualPrefixo)
+      ) {
+        continue;
+      }
+
+      const valor = Number(ag.valor_cobrado_centavos || 0);
+      if (valor <= 0 || ag.pagamento_status === 'isento') continue;
+
+      if (ag.pagamento_status === 'pago') {
+        pagoCentavos += valor;
+        qtdPagas++;
+      } else if (ag.presenca_status !== 'falta') {
+        emAbertoCentavos += valor;
+        qtdEmAberto++;
+      }
+    }
+
+    return {
+      pagoCentavos,
+      qtdPagas,
+      emAbertoCentavos,
+      qtdEmAberto,
+      possuiValores: pagoCentavos > 0 || emAbertoCentavos > 0,
+    };
+  }, [meusAgendamentos, hoje]);
 
   function alterarMes(direcao: number) {
     setMesExibido(
@@ -464,6 +515,42 @@ export function ClienteDashboard() {
             )}
           </div>
 
+          {resumoFinanceiroMes.possuiValores && (
+            <div className="card-white">
+              <div className="agenda-toolbar" style={{ marginBottom: '12px' }}>
+                <div>
+                  <h3 className="section-title">Resumo financeiro do mês</h3>
+                  <p className="section-subtitle">
+                    Acompanhamento das suas sessões aprovadas neste mês (somente leitura).
+                  </p>
+                </div>
+              </div>
+              <div
+                className="finance-kpi-grid"
+                style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginBottom: 0 }}
+              >
+                <div className="finance-kpi-card recebido">
+                  <span className="finance-kpi-label">Pago no mês</span>
+                  <strong className="finance-kpi-value">
+                    {formatarMoedaCheia(resumoFinanceiroMes.pagoCentavos)}
+                  </strong>
+                  <span className="finance-kpi-sub">
+                    {resumoFinanceiroMes.qtdPagas} sessão(ões) quitada(s)
+                  </span>
+                </div>
+                <div className="finance-kpi-card pendente">
+                  <span className="finance-kpi-label">Em aberto no mês</span>
+                  <strong className="finance-kpi-value">
+                    {formatarMoedaCheia(resumoFinanceiroMes.emAbertoCentavos)}
+                  </strong>
+                  <span className="finance-kpi-sub">
+                    {resumoFinanceiroMes.qtdEmAberto} sessão(ões) pendente(s)
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="card-white">
             <div className="agenda-toolbar">
               <div>
@@ -528,6 +615,24 @@ export function ClienteDashboard() {
                               : ''}
                           </span>
                         )}
+                        {ag.status === 'aprovado' &&
+                          ag.status_horario !== 'cancelado' &&
+                          (ag.pagamento_status === 'pago' ? (
+                            <span className="pag-pill pag-pago">
+                              ✓ Pago
+                              {ag.pago_em ? ` • ${formatarDataCurtaIso(ag.pago_em)}` : ''}
+                              {(ag.valor_cobrado_centavos || 0) > 0
+                                ? ` • ${formatarMoedaCurta(ag.valor_cobrado_centavos)}`
+                                : ''}
+                            </span>
+                          ) : ag.pagamento_status === 'isento' ? (
+                            <span className="pag-pill pag-isento">Isento</span>
+                          ) : (ag.valor_cobrado_centavos || 0) > 0 &&
+                            ag.presenca_status !== 'falta' ? (
+                            <span className="pag-pill pag-pendente">
+                              Em aberto • {formatarMoedaCurta(ag.valor_cobrado_centavos)}
+                            </span>
+                          ) : null)}
                       </div>
                     </div>
 
