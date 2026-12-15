@@ -113,6 +113,27 @@ class AgendamentoController {
         }
       );
 
+      const clienteRows = await sequelize.query<{
+        valor_sessao_padrao_centavos: number | null;
+      }>(
+        `SELECT valor_sessao_padrao_centavos
+         FROM usuarios
+         WHERE id = :clienteId
+           AND tenant_id = :tenantId`,
+        {
+          replacements: { clienteId, tenantId },
+          type: QueryTypes.SELECT,
+          transaction,
+        }
+      );
+
+      const valorPadraoCliente =
+        clienteRows[0]?.valor_sessao_padrao_centavos ?? null;
+      const valorInicial =
+        valorPadraoCliente !== null
+          ? valorPadraoCliente
+          : servicoCheck.valor_centavos;
+
       const agendamentoRes = await sequelize.query(
         `INSERT INTO agendamentos (tenant_id, horario_id, cliente_id, servico_id, valor_cobrado_centavos, status)
          VALUES (:tenantId, :horarioId, :clienteId, :servicoId, :valor, 'pendente')
@@ -123,7 +144,7 @@ class AgendamentoController {
             horarioId: Number(horario_id),
             clienteId,
             servicoId: servicoCheck.id,
-            valor: servicoCheck.valor_centavos,
+            valor: valorInicial,
           },
           type: QueryTypes.SELECT,
           transaction,

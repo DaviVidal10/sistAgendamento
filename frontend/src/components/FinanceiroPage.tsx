@@ -18,9 +18,7 @@ import type {
 
 const FORMAS_PAGAMENTO: Array<{ id: FormaPagamento; label: string }> = [
   { id: 'pix', label: 'Pix' },
-  { id: 'dinheiro', label: 'Dinheiro' },
   { id: 'cartao', label: 'Cartão' },
-  { id: 'transferencia', label: 'Transferência' },
   { id: 'outro', label: 'Outro' },
 ];
 
@@ -302,7 +300,8 @@ export function FinanceiroPage({ onAbrirConfiguracoes }: { onAbrirConfiguracoes?
     setItemEditando(item);
     setEditValorTexto(formatarValorInput(item.valor_cobrado_centavos));
     setEditStatus(item.pagamento_status || 'pendente');
-    setEditForma(item.forma_pagamento || 'pix');
+    const formaValida = FORMAS_PAGAMENTO.some((f) => f.id === item.forma_pagamento);
+    setEditForma(formaValida && item.forma_pagamento ? item.forma_pagamento : 'pix');
   }
 
   function abrirModalQuitarMes(grupo: FinanceiroPacienteGrupo) {

@@ -44,11 +44,14 @@ class FinanceiroController {
         pagamento_status: string;
         forma_pagamento: string | null;
         valor_cobrado_centavos: number | null;
+        cliente_valor_padrao_centavos: number | null;
         servico_valor_centavos: number | null;
       }>(
         `SELECT a.id, a.status, a.pagamento_status, a.forma_pagamento, a.valor_cobrado_centavos,
+                u.valor_sessao_padrao_centavos AS cliente_valor_padrao_centavos,
                 s.valor_centavos AS servico_valor_centavos
          FROM agendamentos a
+         JOIN usuarios u ON u.id = a.cliente_id AND u.tenant_id = :tenantId
          LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = :tenantId
          WHERE a.id = :id
            AND a.tenant_id = :tenantId`,
@@ -105,7 +108,9 @@ class FinanceiroController {
       let novoValor =
         atual.valor_cobrado_centavos !== null
           ? atual.valor_cobrado_centavos
-          : atual.servico_valor_centavos ?? 0;
+          : atual.cliente_valor_padrao_centavos !== null
+            ? atual.cliente_valor_padrao_centavos
+            : atual.servico_valor_centavos ?? 0;
 
       if (
         valor_cobrado_centavos !== undefined &&
@@ -197,7 +202,7 @@ class FinanceiroController {
             a.pago_em,
             a.cobranca_enviada_em,
             a.recorrente,
-            COALESCE(a.valor_cobrado_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos,
+            COALESCE(a.valor_cobrado_centavos, u.valor_sessao_padrao_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos,
             a.servico_id,
             s.nome AS servico_nome,
             u.id AS cliente_id,
@@ -230,9 +235,7 @@ class FinanceiroController {
       let qtd_sem_valor = 0;
       const por_forma: Record<FormaPagamentoValida, number> = {
         pix: 0,
-        dinheiro: 0,
         cartao: 0,
-        transferencia: 0,
         outro: 0,
       };
 
@@ -473,9 +476,10 @@ class FinanceiroController {
           a.id AS agendamento_id,
           a.presenca_status,
           a.pagamento_status,
-          COALESCE(a.valor_cobrado_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos
+          COALESCE(a.valor_cobrado_centavos, u.valor_sessao_padrao_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos
         FROM agendamentos a
         JOIN horarios_disponiveis h ON h.id = a.horario_id AND h.tenant_id = :tenantId
+        JOIN usuarios u ON u.id = a.cliente_id AND u.tenant_id = :tenantId
         LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = :tenantId
         WHERE a.tenant_id = :tenantId
           AND a.cliente_id = :clienteId
@@ -522,12 +526,13 @@ class FinanceiroController {
         `UPDATE agendamentos a
          SET pagamento_status = 'pago',
              forma_pagamento = :forma,
-             valor_cobrado_centavos = COALESCE(a.valor_cobrado_centavos, s.valor_centavos, 0),
+             valor_cobrado_centavos = COALESCE(a.valor_cobrado_centavos, s.valor_padrao_cliente, s.valor_centavos, 0),
              pago_em = COALESCE(a.pago_em, NOW()),
              atualizado_em = NOW()
          FROM (
-           SELECT a2.id, s2.valor_centavos
+           SELECT a2.id, u2.valor_sessao_padrao_centavos AS valor_padrao_cliente, s2.valor_centavos
            FROM agendamentos a2
+           JOIN usuarios u2 ON u2.id = a2.cliente_id AND u2.tenant_id = :tenantId
            LEFT JOIN servicos s2 ON s2.id = a2.servico_id AND s2.tenant_id = :tenantId
            WHERE a2.id IN (:ids)
              AND a2.tenant_id = :tenantId
@@ -654,7 +659,7 @@ class FinanceiroController {
           a.pagamento_status,
           COALESCE(a.forma_pagamento, '-') AS forma_pagamento,
           TO_CHAR(a.pago_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS pago_em,
-          COALESCE(a.valor_cobrado_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos
+          COALESCE(a.valor_cobrado_centavos, u.valor_sessao_padrao_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos
         FROM agendamentos a
         JOIN horarios_disponiveis h ON h.id = a.horario_id AND h.tenant_id = :tenantId
         JOIN usuarios u ON u.id = a.cliente_id AND u.tenant_id = :tenantId

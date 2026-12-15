@@ -19,6 +19,7 @@ class ClienteController {
           u.nome,
           u.email,
           u.telefone,
+          u.valor_sessao_padrao_centavos,
           u.ativo,
           u.criado_em,
           COUNT(a.id) FILTER (WHERE a.status != 'recusado')::int AS total_agendamentos,
@@ -57,12 +58,33 @@ class ClienteController {
 
   async criar(req: Request, res: Response): Promise<Response> {
     const tenantId = req.usuario!.tenant_id;
-    const { nome, email, telefone, senha } = req.body || {};
+    const {
+      nome,
+      email,
+      telefone,
+      senha,
+      valor_sessao_padrao_centavos,
+    } = req.body || {};
 
     if (!nome?.trim() || !email?.trim()) {
       return res
         .status(400)
         .json({ message: 'Informe nome e e-mail do paciente.' });
+    }
+
+    let valorPadraoCentavos: number | null = null;
+    if (
+      valor_sessao_padrao_centavos !== undefined &&
+      valor_sessao_padrao_centavos !== null &&
+      valor_sessao_padrao_centavos !== ''
+    ) {
+      const valorNum = Number(valor_sessao_padrao_centavos);
+      if (!Number.isInteger(valorNum) || valorNum < 0 || valorNum > 100000000) {
+        return res
+          .status(400)
+          .json({ message: 'Valor padrão da sessão inválido.' });
+      }
+      valorPadraoCentavos = valorNum;
     }
 
     try {
@@ -88,6 +110,7 @@ class ClienteController {
         perfil_usuario_id: perfilCliente ? perfilCliente.id : null,
         ativo: true,
         telefone: telefoneLimpo,
+        valor_sessao_padrao_centavos: valorPadraoCentavos,
       });
 
       return res.status(201).json({
@@ -100,6 +123,7 @@ class ClienteController {
           nome: criado.nome,
           email: criado.email,
           telefone: criado.telefone,
+          valor_sessao_padrao_centavos: criado.valor_sessao_padrao_centavos,
           tipo: criado.tipo,
           criado_em: criado.criado_em,
           total_agendamentos: 0,
@@ -122,12 +146,42 @@ class ClienteController {
   async atualizar(req: Request, res: Response): Promise<Response> {
     const tenantId = req.usuario!.tenant_id;
     const { id } = req.params;
-    const { nome, email, telefone, senha } = req.body || {};
+    const {
+      nome,
+      email,
+      telefone,
+      senha,
+      valor_sessao_padrao_centavos,
+    } = req.body || {};
 
     if (!nome?.trim() || !email?.trim()) {
       return res
         .status(400)
         .json({ message: 'Informe nome e e-mail do paciente.' });
+    }
+
+    let valorPadraoInformado = false;
+    let valorPadraoCentavos: number | null = null;
+    if (valor_sessao_padrao_centavos !== undefined) {
+      valorPadraoInformado = true;
+      if (
+        valor_sessao_padrao_centavos === null ||
+        valor_sessao_padrao_centavos === ''
+      ) {
+        valorPadraoCentavos = null;
+      } else {
+        const valorNum = Number(valor_sessao_padrao_centavos);
+        if (
+          !Number.isInteger(valorNum) ||
+          valorNum < 0 ||
+          valorNum > 100000000
+        ) {
+          return res
+            .status(400)
+            .json({ message: 'Valor padrão da sessão inválido.' });
+        }
+        valorPadraoCentavos = valorNum;
+      }
     }
 
     try {
@@ -151,12 +205,17 @@ class ClienteController {
         nome: string;
         email: string;
         telefone: string | null;
+        valor_sessao_padrao_centavos?: number | null;
         senha_hash?: string;
       } = {
         nome: String(nome).trim(),
         email: String(email).trim().toLowerCase(),
         telefone: telefoneLimpo,
       };
+
+      if (valorPadraoInformado) {
+        dadosAtualizacao.valor_sessao_padrao_centavos = valorPadraoCentavos;
+      }
 
       if (senhaNova) {
         dadosAtualizacao.senha_hash = await bcrypt.hash(senhaNova, 10);
@@ -173,6 +232,7 @@ class ClienteController {
           nome: paciente.nome,
           email: paciente.email,
           telefone: paciente.telefone,
+          valor_sessao_padrao_centavos: paciente.valor_sessao_padrao_centavos,
           tipo: paciente.tipo,
           criado_em: paciente.criado_em,
         },
@@ -195,7 +255,14 @@ class ClienteController {
     try {
       const paciente = await Usuario.findOne({
         where: { id: Number(id), tenant_id: tenantId, tipo: 'cliente' },
-        attributes: ['id', 'nome', 'email', 'telefone', 'criado_em'],
+        attributes: [
+          'id',
+          'nome',
+          'email',
+          'telefone',
+          'valor_sessao_padrao_centavos',
+          'criado_em',
+        ],
       });
 
       if (!paciente) {
@@ -215,7 +282,7 @@ class ClienteController {
           a.mensagem_admin,
           a.nota_privada,
           a.nota_atualizada_em,
-          COALESCE(a.valor_cobrado_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos,
+          COALESCE(a.valor_cobrado_centavos, u.valor_sessao_padrao_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos,
           a.pagamento_status,
           a.forma_pagamento,
           a.pago_em,
@@ -227,6 +294,7 @@ class ClienteController {
           h.status AS status_horario
         FROM agendamentos a
         JOIN horarios_disponiveis h ON h.id = a.horario_id AND h.tenant_id = :tenantId
+        JOIN usuarios u ON u.id = a.cliente_id AND u.tenant_id = :tenantId
         LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = :tenantId
         WHERE a.cliente_id = :clienteId
           AND a.tenant_id = :tenantId

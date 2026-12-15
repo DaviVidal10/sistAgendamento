@@ -25,6 +25,32 @@ function formatarHora(hora?: string): string {
   return hora?.slice(0, 5) || '';
 }
 
+function formatarMoeda(centavos?: number | null): string {
+  return (Number(centavos || 0) / 100).toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+function formatarValorInput(centavos?: number | null): string {
+  if (centavos === null || centavos === undefined) return '';
+  return (Number(centavos) / 100).toFixed(2).replace('.', ',');
+}
+
+function parseValorOpcionalParaCentavos(texto: string): number | null {
+  const limpo = String(texto || '')
+    .trim()
+    .replace(/\s/g, '')
+    .replace('R$', '');
+  if (!limpo) return null;
+  const normalizado = limpo.includes(',')
+    ? limpo.replace(/\./g, '').replace(',', '.')
+    : limpo;
+  const num = Number(normalizado);
+  if (!Number.isFinite(num) || num < 0) return -1;
+  return Math.round(num * 100);
+}
+
 function formatarTimestampCurto(isoStr?: string | null): string {
   if (!isoStr) return '';
   const data = new Date(isoStr);
@@ -68,6 +94,7 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [valorPadraoTexto, setValorPadraoTexto] = useState('');
   const [senha, setSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [credenciaisGeradas, setCredenciaisGeradas] = useState<{
@@ -163,6 +190,11 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
       Nome: p.nome,
       'E-mail': p.email,
       Telefone: p.telefone || '-',
+      'Valor padrão (R$)':
+        p.valor_sessao_padrao_centavos !== null &&
+        p.valor_sessao_padrao_centavos !== undefined
+          ? Number((p.valor_sessao_padrao_centavos / 100).toFixed(2))
+          : '-',
       'Próxima consulta': formatarDataHoraBR(p.proxima_consulta) || '-',
       Sessões: p.total_agendamentos || 0,
       Concluídas: p.total_concluidas || 0,
@@ -178,6 +210,7 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
     setNome('');
     setEmail('');
     setTelefone('');
+    setValorPadraoTexto('');
     setSenha('');
     setMostrarSenha(false);
     setModalAberto(true);
@@ -188,6 +221,7 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
     setNome(paciente.nome || '');
     setEmail(paciente.email || '');
     setTelefone(paciente.telefone || '');
+    setValorPadraoTexto(formatarValorInput(paciente.valor_sessao_padrao_centavos));
     setSenha('');
     setMostrarSenha(false);
     setModalAberto(true);
@@ -208,6 +242,12 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
       return;
     }
 
+    const valorPadraoCentavos = parseValorOpcionalParaCentavos(valorPadraoTexto);
+    if (valorPadraoCentavos === -1) {
+      mostrarFeedback('Informe um valor padrão válido (ex.: 150,00).', true);
+      return;
+    }
+
     setSalvando(true);
     try {
       if (editandoPaciente) {
@@ -219,6 +259,7 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
               nome: nome.trim(),
               email: email.trim().toLowerCase(),
               telefone: telefone.trim(),
+              valor_sessao_padrao_centavos: valorPadraoCentavos,
               ...(senha.trim() ? { senha: senha.trim() } : {}),
             }),
           }
@@ -241,6 +282,7 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
             nome: nome.trim(),
             email: email.trim().toLowerCase(),
             telefone: telefone.trim(),
+            valor_sessao_padrao_centavos: valorPadraoCentavos,
             senha: senha.trim(),
           }),
         });
@@ -571,6 +613,15 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
                   </div>
 
                   <div className="paciente-stats">
+                    {p.valor_sessao_padrao_centavos !== null &&
+                      p.valor_sessao_padrao_centavos !== undefined && (
+                        <span
+                          className="tag-servico"
+                          title="Valor padrão aplicado automaticamente às sessões deste paciente"
+                        >
+                          {formatarMoeda(p.valor_sessao_padrao_centavos)}/sessão
+                        </span>
+                      )}
                     {p.proxima_consulta ? (
                       <span className="badge-pill badge-ocupado">
                         Próxima: {formatarDataHoraBR(p.proxima_consulta)}
@@ -771,6 +822,21 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
                 placeholder="(11) 99999-9999"
                 value={telefone}
                 onChange={(e) => setTelefone(e.target.value)}
+              />
+
+              <label className="label-clean" htmlFor="pac-valor-padrao">
+                Valor padrão da sessão (R$) (opcional)
+              </label>
+              <input
+                id="pac-valor-padrao"
+                name="paciente_valor_sessao_padrao"
+                className="input-clean"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="Ex: 150,00 (usado automaticamente no fechamento mensal)"
+                value={valorPadraoTexto}
+                onChange={(e) => setValorPadraoTexto(e.target.value)}
               />
 
               <label className="label-clean" htmlFor="pac-senha">

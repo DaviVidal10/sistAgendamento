@@ -13,12 +13,13 @@ export interface UsuarioAttributes {
   perfil_usuario_id: number | null;
   ativo: boolean;
   telefone: string | null;
+  valor_sessao_padrao_centavos: number | null;
   criado_em: Date;
 }
 
 export type UsuarioCreationAttributes = Optional<
   UsuarioAttributes,
-  'id' | 'tenant_id' | 'perfil_usuario_id' | 'ativo' | 'telefone' | 'criado_em'
+  'id' | 'tenant_id' | 'perfil_usuario_id' | 'ativo' | 'telefone' | 'valor_sessao_padrao_centavos' | 'criado_em'
 >;
 
 class Usuario
@@ -34,6 +35,7 @@ class Usuario
   declare perfil_usuario_id: number | null;
   declare ativo: boolean;
   declare telefone: string | null;
+  declare valor_sessao_padrao_centavos: number | null;
   declare criado_em: Date;
 
   declare perfilUsuario?: PerfilUsuario;
@@ -95,6 +97,10 @@ Usuario.init(
     },
     telefone: {
       type: DataTypes.STRING(30),
+      allowNull: true,
+    },
+    valor_sessao_padrao_centavos: {
+      type: DataTypes.INTEGER,
       allowNull: true,
     },
     criado_em: {

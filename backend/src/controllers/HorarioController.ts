@@ -43,7 +43,7 @@ class HorarioController {
             a.mensagem_admin,
             a.nota_privada,
             a.nota_atualizada_em,
-            COALESCE(a.valor_cobrado_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos,
+            COALESCE(a.valor_cobrado_centavos, u.valor_sessao_padrao_centavos, s.valor_centavos, 0)::int AS valor_cobrado_centavos,
             a.pagamento_status,
             a.forma_pagamento,
             a.pago_em,
@@ -448,8 +448,12 @@ class HorarioController {
         return res.status(400).json({ message: servicoCheck.erro });
       }
 
-      const clientes = await sequelize.query<{ id: number; nome: string }>(
-        `SELECT id, nome
+      const clientes = await sequelize.query<{
+        id: number;
+        nome: string;
+        valor_sessao_padrao_centavos: number | null;
+      }>(
+        `SELECT id, nome, valor_sessao_padrao_centavos
          FROM usuarios
          WHERE id = :clienteId
            AND tenant_id = :tenantId
@@ -526,6 +530,12 @@ class HorarioController {
           ? String(mensagem_admin).trim()
           : null;
 
+      const valorInicial =
+        cliente.valor_sessao_padrao_centavos !== null &&
+        cliente.valor_sessao_padrao_centavos !== undefined
+          ? cliente.valor_sessao_padrao_centavos
+          : servicoCheck.valor_centavos;
+
       const agendamentoRes = await sequelize.query(
         `INSERT INTO agendamentos (tenant_id, horario_id, cliente_id, servico_id, valor_cobrado_centavos, status, mensagem_admin, recorrente)
          VALUES (:tenantId, :horarioId, :clienteId, :servicoId, :valor, 'aprovado', :observacao, FALSE)
@@ -536,7 +546,7 @@ class HorarioController {
             horarioId: Number(horario_id),
             clienteId: Number(cliente_id),
             servicoId: servicoCheck.id,
-            valor: servicoCheck.valor_centavos,
+            valor: valorInicial,
             observacao,
           },
           type: QueryTypes.SELECT,
@@ -650,8 +660,12 @@ class HorarioController {
         return res.status(400).json({ message: servicoCheck.erro });
       }
 
-      const clientes = await sequelize.query<{ id: number; nome: string }>(
-        `SELECT id, nome
+      const clientes = await sequelize.query<{
+        id: number;
+        nome: string;
+        valor_sessao_padrao_centavos: number | null;
+      }>(
+        `SELECT id, nome, valor_sessao_padrao_centavos
          FROM usuarios
          WHERE id = :clienteId
            AND tenant_id = :tenantId
@@ -668,6 +682,12 @@ class HorarioController {
         await transaction.rollback();
         return res.status(404).json({ message: 'Paciente não encontrado.' });
       }
+
+      const valorRecorrencia =
+        clientes[0].valor_sessao_padrao_centavos !== null &&
+        clientes[0].valor_sessao_padrao_centavos !== undefined
+          ? clientes[0].valor_sessao_padrao_centavos
+          : servicoCheck.valor_centavos;
 
       let sessoesCriadas = 0;
       const datasConflito: string[] = [];
@@ -745,7 +765,7 @@ class HorarioController {
               horarioId: resHorario[0].id,
               clienteId: Number(cliente_id),
               servicoId: servicoCheck.id,
-              valor: servicoCheck.valor_centavos,
+              valor: valorRecorrencia,
               observacao,
             },
             transaction,

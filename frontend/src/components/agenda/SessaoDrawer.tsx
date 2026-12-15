@@ -17,16 +17,13 @@ const PRESENCA_INFO = {
 
 const FORMAS_PAGAMENTO: Array<{ id: FormaPagamento; label: string }> = [
   { id: 'pix', label: 'Pix' },
-  { id: 'dinheiro', label: 'Dinheiro' },
   { id: 'cartao', label: 'Cartão' },
-  { id: 'transferencia', label: 'Transf.' },
+  { id: 'outro', label: 'Outro' },
 ];
 
 const FORMA_LABELS: Record<string, string> = {
   pix: 'Pix',
-  dinheiro: 'Dinheiro',
   cartao: 'Cartão',
-  transferencia: 'Transferência',
   outro: 'Outro',
 };
 

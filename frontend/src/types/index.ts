@@ -10,12 +10,7 @@ export type StatusAgendamento = 'pendente' | 'aprovado' | 'recusado';
 export type StatusConfirmacao = 'aguardando' | 'confirmado' | 'remarcar';
 export type StatusPresenca = 'pendente' | 'concluida' | 'falta';
 export type StatusPagamento = 'pendente' | 'pago' | 'isento';
-export type FormaPagamento =
-  | 'pix'
-  | 'dinheiro'
-  | 'cartao'
-  | 'transferencia'
-  | 'outro';
+export type FormaPagamento = 'pix' | 'cartao' | 'outro';
 export type SituacaoFinanceira =
   | 'pago'
   | 'isento'
@@ -57,6 +52,7 @@ export interface PacienteResumo {
   nome: string;
   email: string;
   telefone: string | null;
+  valor_sessao_padrao_centavos?: number | null;
   ativo?: boolean;
   possui_historico_protegido?: boolean;
   criado_em?: string;

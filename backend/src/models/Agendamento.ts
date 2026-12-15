@@ -5,7 +5,7 @@ export type StatusAgendamento = 'pendente' | 'aprovado' | 'recusado';
 export type StatusConfirmacao = 'aguardando' | 'confirmado' | 'remarcar';
 export type StatusPresenca = 'pendente' | 'concluida' | 'falta';
 export type StatusPagamento = 'pendente' | 'pago' | 'isento';
-export type FormaPagamento = 'pix' | 'dinheiro' | 'cartao' | 'transferencia' | 'outro';
+export type FormaPagamento = 'pix' | 'cartao' | 'outro';
 
 export interface AgendamentoAttributes {
   id: number;

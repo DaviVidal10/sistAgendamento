@@ -13,9 +13,7 @@ export const UUID_REGEX =
 
 export const FORMAS_PAGAMENTO_VALIDAS = [
   'pix',
-  'dinheiro',
   'cartao',
-  'transferencia',
   'outro',
 ] as const;
 
