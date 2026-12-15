@@ -49,5 +49,11 @@ router.patch(
   apenasAdmin,
   (req, res) => AgendamentoController.responderSolicitacao(req, res)
 );
+router.patch(
+  '/agendamentos/:id/motivo-recusa',
+  verificarLogin,
+  apenasAdmin,
+  (req, res) => AgendamentoController.atualizarMotivoRecusa(req, res)
+);
 
 export default router;

@@ -704,6 +704,92 @@ class AgendamentoController {
         .json({ message: 'Erro ao responder solicitação.' });
     }
   }
+
+  async atualizarMotivoRecusa(
+    req: Request,
+    res: Response
+  ): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
+    const agendamentoId = Number(req.params.id);
+    const { mensagem_admin } = req.body || {};
+
+    if (!Number.isInteger(agendamentoId) || agendamentoId <= 0) {
+      return res.status(400).json({ message: 'ID de agendamento inválido.' });
+    }
+
+    const textoLimpo =
+      typeof mensagem_admin === 'string' ? mensagem_admin.trim() : '';
+
+    if (!textoLimpo) {
+      return res
+        .status(400)
+        .json({ message: 'Informe o motivo da recusa.' });
+    }
+
+    if (textoLimpo.length > 500) {
+      return res.status(400).json({
+        message: 'O motivo da recusa pode ter no máximo 500 caracteres.',
+      });
+    }
+
+    try {
+      const busca = await sequelize.query<{ id: number; status: string }>(
+        `SELECT id, status
+         FROM agendamentos
+         WHERE id = :id
+           AND tenant_id = :tenantId`,
+        {
+          replacements: { id: agendamentoId, tenantId },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      if (!busca[0]) {
+        return res
+          .status(404)
+          .json({ message: 'Agendamento não encontrado.' });
+      }
+
+      if (busca[0].status !== 'recusado') {
+        return res.status(409).json({
+          message:
+            'Apenas agendamentos recusados permitem editar o motivo da recusa.',
+        });
+      }
+
+      const atualizado = await sequelize.query<{
+        id: number;
+        status: string;
+        mensagem_admin: string;
+        atualizado_em: string;
+      }>(
+        `UPDATE agendamentos
+         SET mensagem_admin = :mensagem,
+             atualizado_em = NOW()
+         WHERE id = :id
+           AND tenant_id = :tenantId
+         RETURNING id, status, mensagem_admin, atualizado_em`,
+        {
+          replacements: {
+            mensagem: textoLimpo,
+            id: agendamentoId,
+            tenantId,
+          },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      return res.status(200).json({
+        message: 'Motivo da recusa atualizado com sucesso.',
+        agendamento: atualizado[0],
+      });
+    } catch (error) {
+      console.error('Erro ao atualizar motivo da recusa:', error);
+      return res
+        .status(500)
+        .json({ message: 'Erro ao atualizar motivo da recusa.' });
+    }
+  }
 }
 
 export default new AgendamentoController();

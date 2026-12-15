@@ -15,6 +15,7 @@ import { FinanceiroPage } from '@/components/FinanceiroPage';
 import { ConfiguracoesPage } from '@/components/ConfiguracoesPage';
 import { ClienteDashboard } from '@/components/ClienteDashboard';
 import { SuperAdminDashboard } from '@/components/SuperAdminDashboard';
+import { MeuPerfilModal } from '@/components/MeuPerfilModal';
 import { BrandLogo } from '@/components/BrandLogo';
 import { useTema } from '@/components/ThemeRegistry';
 import { api } from '@/lib/api';
@@ -37,6 +38,7 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
   const [buscaPaciente, setBuscaPaciente] = useState('');
   const [pendentesCount, setPendentesCount] = useState(0);
   const [avisoSessao, setAvisoSessao] = useState('');
+  const [perfilClienteAberto, setPerfilClienteAberto] = useState(false);
 
   useEffect(() => {
     let ativo = true;
@@ -306,7 +308,14 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
               )}
             </button>
 
-            <div className="client-user-pill">
+            <button
+              type="button"
+              className="client-user-pill"
+              onClick={() => setPerfilClienteAberto(true)}
+              style={{ cursor: 'pointer', textAlign: 'left' }}
+              title="Configurações da minha conta"
+              aria-label="Abrir configurações da minha conta"
+            >
               <span className="client-user-avatar">
                 {usuario.nome.charAt(0).toUpperCase()}
               </span>
@@ -314,7 +323,7 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
                 <strong>{usuario.nome}</strong>
                 <span>{usuario.email}</span>
               </div>
-            </div>
+            </button>
 
             <button type="button" className="btn-neutro" onClick={sair}>
               Sair
@@ -326,6 +335,13 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
       <main className="main-container" style={{ paddingTop: '24px' }}>
         <ClienteDashboard />
       </main>
+
+      <MeuPerfilModal
+        aberto={perfilClienteAberto}
+        usuario={usuario}
+        onFechar={() => setPerfilClienteAberto(false)}
+        onPerfilAtualizado={atualizarPerfilLocal}
+      />
     </div>
   );
 }

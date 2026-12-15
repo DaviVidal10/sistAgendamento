@@ -115,6 +115,9 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
   const [carregandoHistorico, setCarregandoHistorico] = useState(false);
   const [editandoNotaId, setEditandoNotaId] = useState<number | null>(null);
   const [textoNota, setTextoNota] = useState('');
+  const [editandoMotivoId, setEditandoMotivoId] = useState<number | null>(null);
+  const [textoMotivo, setTextoMotivo] = useState('');
+  const [salvandoMotivo, setSalvandoMotivo] = useState(false);
   const [salvandoNota, setSalvandoNota] = useState(false);
 
   function mostrarFeedback(texto: string, isErro = false) {
@@ -393,11 +396,63 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
     setHistorico([]);
     setEditandoNotaId(null);
     setTextoNota('');
+    setEditandoMotivoId(null);
+    setTextoMotivo('');
   }
 
   function abrirEdicaoNota(item: AgendamentoCliente) {
     setEditandoNotaId(item.id);
     setTextoNota(item.nota_privada || '');
+  }
+
+  function abrirEdicaoMotivo(item: AgendamentoCliente) {
+    setEditandoMotivoId(item.id);
+    setTextoMotivo(item.mensagem_admin || '');
+  }
+
+  async function handleSalvarMotivoRecusa(
+    e: FormEvent<HTMLFormElement>,
+    agendamentoId: number
+  ) {
+    e.preventDefault();
+    if (!textoMotivo.trim()) {
+      mostrarFeedback('Informe o motivo da recusa.', true);
+      return;
+    }
+
+    setSalvandoMotivo(true);
+    try {
+      const res = await api<{
+        message?: string;
+        agendamento?: { mensagem_admin: string };
+      }>(`/agenda/agendamentos/${agendamentoId}/motivo-recusa`, {
+        method: 'PATCH',
+        body: JSON.stringify({ mensagem_admin: textoMotivo.trim() }),
+      });
+
+      setHistorico((atual) =>
+        atual.map((item) =>
+          item.id === agendamentoId
+            ? {
+                ...item,
+                mensagem_admin:
+                  res.agendamento?.mensagem_admin ?? textoMotivo.trim(),
+              }
+            : item
+        )
+      );
+
+      setEditandoMotivoId(null);
+      setTextoMotivo('');
+      mostrarFeedback(res.message || 'Motivo da recusa atualizado.');
+    } catch (err) {
+      mostrarFeedback(
+        err instanceof Error ? err.message : 'Erro ao atualizar motivo.',
+        true
+      );
+    } finally {
+      setSalvandoMotivo(false);
+    }
   }
 
   async function handleSalvarNotaHistorico(
@@ -969,8 +1024,67 @@ export function PacientesPage({ buscaInicial = '' }: PacientesPageProps = {}) {
                               : ''}
                           </span>
                         )}
-                        {item.mensagem_admin && <span className="history-note">{item.mensagem_admin}</span>}
+                        {(item.status_agendamento || item.status) !== 'recusado' &&
+                          item.mensagem_admin && (
+                            <span className="history-note">{item.mensagem_admin}</span>
+                          )}
                       </div>
+
+                      {(item.status_agendamento || item.status) === 'recusado' &&
+                        (editandoMotivoId === item.id ? (
+                          <form
+                            className="private-note-editor"
+                            onSubmit={(e) => handleSalvarMotivoRecusa(e, item.id)}
+                          >
+                            <label className="label-clean" htmlFor={`pac-motivo-${item.id}`}>
+                              Motivo da recusa (visível ao paciente)
+                            </label>
+                            <textarea
+                              id={`pac-motivo-${item.id}`}
+                              className="textarea-clean"
+                              style={{ marginBottom: '8px' }}
+                              rows={2}
+                              maxLength={500}
+                              placeholder="Escreva o motivo da recusa..."
+                              value={textoMotivo}
+                              onChange={(e) => setTextoMotivo(e.target.value)}
+                            />
+                            <div className="drawer-quick-actions">
+                              <button
+                                type="submit"
+                                className="btn-aprovar"
+                                disabled={salvandoMotivo}
+                              >
+                                {salvandoMotivo ? 'Salvando...' : 'Salvar motivo'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-neutro"
+                                disabled={salvandoMotivo}
+                                onClick={() => {
+                                  setEditandoMotivoId(null);
+                                  setTextoMotivo('');
+                                }}
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <div className="history-refusal-note" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                            <span>
+                              <strong>Motivo da recusa:</strong>{' '}
+                              {item.mensagem_admin || 'Sem motivo informado.'}
+                            </span>
+                            <button
+                              type="button"
+                              className="private-note-edit-btn"
+                              onClick={() => abrirEdicaoMotivo(item)}
+                            >
+                              Editar motivo
+                            </button>
+                          </div>
+                        ))}
 
                       {editandoNotaId === item.id ? (
                         <form className="private-note-editor" onSubmit={(e) => handleSalvarNotaHistorico(e, item.id)}>
