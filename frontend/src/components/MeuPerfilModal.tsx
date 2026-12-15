@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { api } from '@/lib/api';
@@ -31,13 +31,23 @@ export function MeuPerfilModal({
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState('');
+  const [toast, setToast] = useState<{ texto: string; tipo: 'ok' | 'erro' } | null>(null);
+  const usuarioRef = useRef(usuario);
+  usuarioRef.current = usuario;
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   useEffect(() => {
     if (!aberto) return;
 
-    setNome(usuario.nome || '');
-    setEmail(usuario.email || '');
-    setTelefone(usuario.telefone || '');
+    const u = usuarioRef.current;
+    setNome(u.nome || '');
+    setEmail(u.email || '');
+    setTelefone(u.telefone || '');
     setAlterarSenha(false);
     setSenhaAtual('');
     setNovaSenha('');
@@ -45,6 +55,7 @@ export function MeuPerfilModal({
     setMostrarNovaSenha(false);
     setErro('');
     setSucesso('');
+    setToast(null);
 
     let ativo = true;
     setCarregando(true);
@@ -65,7 +76,7 @@ export function MeuPerfilModal({
     return () => {
       ativo = false;
     };
-  }, [aberto, usuario]);
+  }, [aberto]);
 
   useEffect(() => {
     if (!aberto) return;
@@ -104,6 +115,7 @@ export function MeuPerfilModal({
       }
     }
 
+    const trocouSenha = alterarSenha;
     setSalvando(true);
     try {
       const res = await api<{
@@ -116,7 +128,7 @@ export function MeuPerfilModal({
           nome: nomeLimpo,
           email: emailLimpo,
           telefone: telefone.trim() || null,
-          ...(alterarSenha
+          ...(trocouSenha
             ? {
                 senha_atual: senhaAtual.trim(),
                 nova_senha: novaSenha.trim(),
@@ -133,14 +145,22 @@ export function MeuPerfilModal({
         onPerfilAtualizado(res.usuario);
       }
 
-      setSucesso(res.message || 'Dados atualizados com sucesso.');
+      const msgSucesso = trocouSenha
+        ? 'Senha alterada com sucesso!'
+        : res.message || 'Alterações salvas com sucesso!';
+
+      setSucesso(msgSucesso);
+      setToast({ texto: msgSucesso, tipo: 'ok' });
       setAlterarSenha(false);
       setSenhaAtual('');
       setNovaSenha('');
+      setMostrarSenhaAtual(false);
+      setMostrarNovaSenha(false);
     } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Erro ao salvar dados da conta.'
-      );
+      const msgErro =
+        err instanceof Error ? err.message : 'Erro ao salvar dados da conta.';
+      setErro(msgErro);
+      setToast({ texto: msgErro, tipo: 'erro' });
     } finally {
       setSalvando(false);
     }
@@ -154,6 +174,24 @@ export function MeuPerfilModal({
       aria-modal="true"
       aria-label="Minha conta"
     >
+      {toast && (
+        <div
+          className={`toast-flutuante ${toast.tipo === 'erro' ? 'toast-erro' : 'toast-ok'}`}
+          style={{ zIndex: 1200 }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <span>{toast.texto}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="toast-close"
+            aria-label="Fechar notificação"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
@@ -252,6 +290,7 @@ export function MeuPerfilModal({
               <button
                 type="button"
                 className="private-note-add-btn"
+                disabled={carregando || salvando}
                 onClick={() => {
                   setAlterarSenha((atual) => !atual);
                   setSenhaAtual('');
@@ -275,6 +314,7 @@ export function MeuPerfilModal({
                     className="input-clean password-input"
                     type={mostrarSenhaAtual ? 'text' : 'password'}
                     required
+                    disabled={salvando}
                     autoComplete="current-password"
                     placeholder="Digite sua senha atual"
                     value={senhaAtual}
@@ -283,6 +323,7 @@ export function MeuPerfilModal({
                   <button
                     type="button"
                     className="password-toggle-btn"
+                    disabled={salvando}
                     onClick={() => setMostrarSenhaAtual((v) => !v)}
                     aria-label={
                       mostrarSenhaAtual ? 'Ocultar senha atual' : 'Ver senha atual'
@@ -307,6 +348,7 @@ export function MeuPerfilModal({
                     type={mostrarNovaSenha ? 'text' : 'password'}
                     required
                     minLength={6}
+                    disabled={salvando}
                     autoComplete="new-password"
                     placeholder="Digite a nova senha"
                     value={novaSenha}
@@ -315,6 +357,7 @@ export function MeuPerfilModal({
                   <button
                     type="button"
                     className="password-toggle-btn"
+                    disabled={salvando}
                     onClick={() => setMostrarNovaSenha((v) => !v)}
                     aria-label={
                       mostrarNovaSenha ? 'Ocultar nova senha' : 'Ver nova senha'
@@ -346,7 +389,11 @@ export function MeuPerfilModal({
               style={{ flex: 1 }}
               disabled={carregando || salvando}
             >
-              {salvando ? 'Salvando...' : 'Salvar alterações'}
+              {salvando
+                ? alterarSenha
+                  ? 'Alterando senha...'
+                  : 'Salvando...'
+                : 'Salvar alterações'}
             </button>
           </div>
         </form>
