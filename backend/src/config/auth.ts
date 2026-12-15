@@ -13,7 +13,7 @@ export interface TokenPayload {
   nome: string;
   perfil: string;
   perfil_usuario_id: number;
-  tipo: 'admin' | 'cliente';
+  tipo: 'superadmin' | 'admin' | 'cliente';
 }
 
 export const authConfig = {

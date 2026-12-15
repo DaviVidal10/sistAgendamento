@@ -147,9 +147,11 @@ class AuthController {
         if (candidatos.length === 1) {
           usuario = candidatos[0];
         } else if (candidatos.length > 1) {
-          // Caso o mesmo e-mail exista em mais de um espaço, prioriza o tenant padrão ou exige o link específico
+          // Prioriza superadmin ou tenant padrão; caso contrário exige o link específico do espaço
           usuario =
-            candidatos.find((u) => u.tenant?.slug === 'padrao') || null;
+            candidatos.find((u) => u.tipo === 'superadmin') ||
+            candidatos.find((u) => u.tenant?.slug === 'padrao') ||
+            null;
           if (!usuario) {
             return res.status(409).json({
               message:
@@ -180,7 +182,8 @@ class AuthController {
 
       const perfilNome = usuario.perfilUsuario?.nome || usuario.tipo;
       const perfilUsuarioId =
-        usuario.perfil_usuario_id ?? (perfilNome === 'admin' ? 1 : 2);
+        usuario.perfil_usuario_id ??
+        (perfilNome === 'superadmin' ? 3 : perfilNome === 'admin' ? 1 : 2);
 
       const payload: TokenPayload = {
         id: usuario.id,
@@ -371,7 +374,8 @@ class AuthController {
 
       const perfilNome = usuario.perfilUsuario?.nome || usuario.tipo;
       const perfilUsuarioId =
-        usuario.perfil_usuario_id ?? (perfilNome === 'admin' ? 1 : 2);
+        usuario.perfil_usuario_id ??
+        (perfilNome === 'superadmin' ? 3 : perfilNome === 'admin' ? 1 : 2);
 
       const novoPayload: TokenPayload = {
         id: usuario.id,

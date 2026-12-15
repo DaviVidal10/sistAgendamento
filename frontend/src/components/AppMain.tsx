@@ -14,6 +14,7 @@ import { ServicosPage } from '@/components/ServicosPage';
 import { FinanceiroPage } from '@/components/FinanceiroPage';
 import { ConfiguracoesPage } from '@/components/ConfiguracoesPage';
 import { ClienteDashboard } from '@/components/ClienteDashboard';
+import { SuperAdminDashboard } from '@/components/SuperAdminDashboard';
 import { BrandLogo } from '@/components/BrandLogo';
 import { useTema } from '@/components/ThemeRegistry';
 import { api } from '@/lib/api';
@@ -210,6 +211,16 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
         onLoginSucesso={entrar}
         avisoInicial={avisoSessao}
         espacoPublico={espacoPublico}
+      />
+    );
+  }
+
+  if (usuario.tipo === 'superadmin' || usuario.perfil === 'superadmin') {
+    return (
+      <SuperAdminDashboard
+        usuario={usuario}
+        onSair={sair}
+        onPerfilAtualizado={atualizarPerfilLocal}
       />
     );
   }

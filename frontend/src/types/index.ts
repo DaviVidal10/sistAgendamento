@@ -1,4 +1,4 @@
-export type TipoUsuario = 'admin' | 'cliente';
+export type TipoUsuario = 'superadmin' | 'admin' | 'cliente';
 export type TipoTenant = 'autonomo' | 'clinica';
 export type StatusHorario =
   | 'livre'
@@ -244,4 +244,43 @@ export interface FinanceiroResponse {
   resumo: FinanceiroResumo;
   por_paciente: FinanceiroPacienteGrupo[];
   lancamentos: FinanceiroLancamento[];
+}
+
+export interface SuperAdminResumo {
+  total_tenants: number;
+  tenants_ativos: number;
+  tenants_suspensos: number;
+  total_admins: number;
+  total_pacientes: number;
+  agendamentos_mes: number;
+  banco_online: boolean;
+  atualizado_em: string;
+}
+
+export interface SuperAdminTenantItem {
+  id: number;
+  nome: string;
+  slug: string;
+  tipo: TipoTenant;
+  ativo: boolean;
+  criado_em: string;
+  admin_id: number | null;
+  admin_nome: string | null;
+  admin_email: string | null;
+  total_pacientes: number;
+  total_agendamentos_mes: number;
+}
+
+export interface LogAuditoriaItem {
+  id: number;
+  acao: string;
+  entidade: string;
+  entidade_id: number | null;
+  detalhes: Record<string, unknown> | null;
+  ip: string | null;
+  criado_em: string;
+  ator_nome: string | null;
+  ator_email: string | null;
+  tenant_nome: string | null;
+  tenant_slug: string | null;
 }

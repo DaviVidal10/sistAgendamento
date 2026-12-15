@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { authConfig, TokenPayload } from '../config/auth';
+import { Usuario } from '../models';
 
 declare global {
   namespace Express {
@@ -53,4 +54,41 @@ export function apenasAdmin(
   }
 
   return next();
+}
+
+export async function apenasSuperAdmin(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<Response | void> {
+  const perfil = req.usuario?.perfil || req.usuario?.tipo;
+  if (perfil !== 'superadmin' || !req.usuario?.id) {
+    return res
+      .status(403)
+      .json({ message: 'Acesso restrito ao administrador da plataforma.' });
+  }
+
+  try {
+    const usuario = await Usuario.findOne({
+      where: {
+        id: req.usuario.id,
+        tipo: 'superadmin',
+        ativo: true,
+      },
+      attributes: ['id', 'tipo', 'ativo'],
+    });
+
+    if (!usuario) {
+      return res.status(403).json({
+        message: 'Acesso administrativo revogado ou inativo.',
+      });
+    }
+
+    return next();
+  } catch (error) {
+    console.error('Erro ao validar superadmin:', error);
+    return res
+      .status(500)
+      .json({ message: 'Erro ao validar permissões administrativas.' });
+  }
 }

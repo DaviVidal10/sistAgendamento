@@ -9,7 +9,7 @@ export interface UsuarioAttributes {
   nome: string;
   email: string;
   senha_hash: string;
-  tipo: 'admin' | 'cliente';
+  tipo: 'superadmin' | 'admin' | 'cliente';
   perfil_usuario_id: number | null;
   ativo: boolean;
   telefone: string | null;
@@ -31,7 +31,7 @@ class Usuario
   declare nome: string;
   declare email: string;
   declare senha_hash: string;
-  declare tipo: 'admin' | 'cliente';
+  declare tipo: 'superadmin' | 'admin' | 'cliente';
   declare perfil_usuario_id: number | null;
   declare ativo: boolean;
   declare telefone: string | null;

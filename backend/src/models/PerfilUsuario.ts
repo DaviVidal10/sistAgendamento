@@ -3,7 +3,7 @@ import sequelize from '../config/database';
 
 export interface PerfilUsuarioAttributes {
   id: number;
-  nome: 'admin' | 'cliente';
+  nome: 'superadmin' | 'admin' | 'cliente';
   descricao: string | null;
   ativo: boolean;
   criado_em: Date;
@@ -19,7 +19,7 @@ class PerfilUsuario
   implements PerfilUsuarioAttributes
 {
   declare id: number;
-  declare nome: 'admin' | 'cliente';
+  declare nome: 'superadmin' | 'admin' | 'cliente';
   declare descricao: string | null;
   declare ativo: boolean;
   declare criado_em: Date;
