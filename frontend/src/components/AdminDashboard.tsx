@@ -71,8 +71,7 @@ function obterInicioSemana(dataStr: string): string {
   const [ano, mes, dia] = dataStr.split('-').map(Number);
   const data = new Date(ano, mes - 1, dia);
   const diaSemana = data.getDay();
-  const diff = diaSemana === 0 ? -6 : 1 - diaSemana;
-  return formatarDataSQL(new Date(ano, mes - 1, dia + diff));
+  return formatarDataSQL(new Date(ano, mes - 1, dia - diaSemana));
 }
 
 function formatarDataCurta(dataStr?: string): string {

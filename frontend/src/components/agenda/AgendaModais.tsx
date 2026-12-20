@@ -312,8 +312,8 @@ export function AgendaModais({
                   <label className="label-clean">Dias da semana</label>
                   <div className="preset-chips" style={{ flexWrap: 'wrap', marginBottom: '12px' }}>
                     {[
-                      { id: 1, label: 'Seg' }, { id: 2, label: 'Ter' }, { id: 3, label: 'Qua' },
-                      { id: 4, label: 'Qui' }, { id: 5, label: 'Sex' }, { id: 6, label: 'Sáb' }, { id: 0, label: 'Dom' },
+                      { id: 0, label: 'Dom' }, { id: 1, label: 'Seg' }, { id: 2, label: 'Ter' },
+                      { id: 3, label: 'Qua' }, { id: 4, label: 'Qui' }, { id: 5, label: 'Sex' }, { id: 6, label: 'Sáb' },
                     ].map((dia) => (
                       <button type="button" key={dia.id} className={`preset-chip ${diasGrade.includes(dia.id) ? 'ativo' : ''}`} onClick={() => alternarDiaGrade(dia.id)}>{dia.label}</button>
                     ))}
