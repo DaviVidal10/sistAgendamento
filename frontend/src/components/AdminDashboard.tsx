@@ -489,6 +489,37 @@ export function AdminDashboard({
     }
   }
 
+  async function handleRemarcarSessao(
+    agendamentoId: number,
+    novoHorarioId: number
+  ): Promise<boolean> {
+    setEnviando(true);
+    try {
+      const res = await api<{
+        message?: string;
+        novo_horario?: { id: number; data: string };
+      }>(`/agenda/agendamentos/${agendamentoId}/remarcar`, {
+        method: 'PATCH',
+        body: JSON.stringify({ novo_horario_id: novoHorarioId }),
+      });
+      mostrarFeedback(res.message || 'Sessão remarcada com sucesso.');
+      if (res.novo_horario?.data && res.novo_horario.data !== dataSelecionada) {
+        focarData(res.novo_horario.data, 'todos');
+      }
+      setHorarioDrawerId(novoHorarioId);
+      await carregarDados();
+      return true;
+    } catch (err) {
+      mostrarFeedback(
+        err instanceof Error ? err.message : 'Erro ao remarcar sessão.',
+        true
+      );
+      return false;
+    } finally {
+      setEnviando(false);
+    }
+  }
+
   async function handleCancelarHorario(horarioId: number): Promise<boolean> {
     setEnviando(true);
     try {
@@ -629,6 +660,20 @@ export function AdminDashboard({
       setEnviando(false);
     }
   }
+  const horariosLivresFuturos = useMemo(() => {
+    return horarios
+      .filter(
+        (h) =>
+          h.status === 'livre' &&
+          !ehHorarioPassadoLocal(h.data, h.hora_inicio)
+      )
+      .slice()
+      .sort((a, b) => {
+        const d = a.data.localeCompare(b.data);
+        return d !== 0 ? d : a.hora_inicio.localeCompare(b.hora_inicio);
+      });
+  }, [horarios]);
+
   const filtroHojeAtivo =
     modoVisualizacao === 'dia' &&
     dataSelecionada === hoje &&
@@ -946,6 +991,7 @@ export function AdminDashboard({
         <SessaoDrawer
           key={horarioDrawer.id}
           horario={horarioDrawer}
+          horariosLivresFuturos={horariosLivresFuturos}
           enviando={enviando}
           formatarDataCompleta={formatarDataCompleta}
           montarLinkConfirmacaoWhatsApp={montarLinkConfirmacaoWhatsApp}
@@ -958,6 +1004,7 @@ export function AdminDashboard({
           onAtualizarPagamento={handleAtualizarPagamento}
           onSalvarNota={handleSalvarNota}
           onSalvarEdicao={handleSalvarEdicao}
+          onRemarcarSessao={handleRemarcarSessao}
           onDesmarcar={handleDesmarcarHorario}
           onEncerrarRecorrencia={handleEncerrarRecorrencia}
           onExcluirHorario={handleCancelarHorario}

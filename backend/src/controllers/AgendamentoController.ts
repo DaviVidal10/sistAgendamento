@@ -790,6 +790,173 @@ class AgendamentoController {
         .json({ message: 'Erro ao atualizar motivo da recusa.' });
     }
   }
+
+  async remarcarSessao(req: Request, res: Response): Promise<Response> {
+    const tenantId = req.usuario!.tenant_id;
+    const agendamentoId = Number(req.params.id);
+    const novoHorarioId = Number(req.body?.novo_horario_id);
+
+    if (!Number.isInteger(agendamentoId) || agendamentoId <= 0) {
+      return res.status(400).json({ message: 'ID de agendamento inválido.' });
+    }
+
+    if (!Number.isInteger(novoHorarioId) || novoHorarioId <= 0) {
+      return res
+        .status(400)
+        .json({ message: 'Selecione uma nova vaga disponível válida.' });
+    }
+
+    const transaction = await sequelize.transaction();
+    try {
+      const atualRows = await sequelize.query<{
+        id: number;
+        horario_id: number;
+        status: string;
+        presenca_status: string;
+        data_atual: string;
+        hora_inicio_atual: string;
+      }>(
+        `SELECT
+          a.id,
+          a.horario_id,
+          a.status,
+          a.presenca_status,
+          TO_CHAR(h.data, 'YYYY-MM-DD') AS data_atual,
+          h.hora_inicio AS hora_inicio_atual
+         FROM agendamentos a
+         JOIN horarios_disponiveis h ON h.id = a.horario_id AND h.tenant_id = :tenantId
+         WHERE a.id = :agendamentoId
+           AND a.tenant_id = :tenantId
+         FOR UPDATE OF a, h`,
+        {
+          replacements: { agendamentoId, tenantId },
+          type: QueryTypes.SELECT,
+          transaction,
+        }
+      );
+
+      const atual = atualRows[0];
+      if (!atual) {
+        await transaction.rollback();
+        return res.status(404).json({ message: 'Agendamento não encontrado.' });
+      }
+
+      if (atual.status !== 'aprovado') {
+        await transaction.rollback();
+        return res.status(409).json({
+          message: 'Apenas consultas aprovadas podem ser remarcadas.',
+        });
+      }
+
+      if (atual.presenca_status !== 'pendente') {
+        await transaction.rollback();
+        return res.status(409).json({
+          message:
+            'Consultas já concluídas ou marcadas como falta não podem ser remarcadas.',
+        });
+      }
+
+      if (atual.horario_id === novoHorarioId) {
+        await transaction.rollback();
+        return res
+          .status(400)
+          .json({ message: 'Selecione um horário diferente do atual.' });
+      }
+
+      const novoRows = await sequelize.query<{
+        id: number;
+        data: string;
+        hora_inicio: string;
+        hora_fim: string;
+        status: string;
+      }>(
+        `SELECT id, TO_CHAR(data, 'YYYY-MM-DD') AS data, hora_inicio, hora_fim, status
+         FROM horarios_disponiveis
+         WHERE id = :novoHorarioId
+           AND tenant_id = :tenantId
+         FOR UPDATE`,
+        {
+          replacements: { novoHorarioId, tenantId },
+          type: QueryTypes.SELECT,
+          transaction,
+        }
+      );
+
+      const novoHorario = novoRows[0];
+      if (!novoHorario) {
+        await transaction.rollback();
+        return res
+          .status(404)
+          .json({ message: 'Novo horário não encontrado.' });
+      }
+
+      if (
+        novoHorario.status !== 'livre' ||
+        ehHorarioEncerrado(novoHorario.data, novoHorario.hora_inicio)
+      ) {
+        await transaction.rollback();
+        return res.status(409).json({
+          message: 'O horário selecionado não está mais disponível.',
+        });
+      }
+
+      const statusAntigo = ehHorarioEncerrado(
+        atual.data_atual,
+        atual.hora_inicio_atual
+      )
+        ? 'encerrado'
+        : 'livre';
+
+      await sequelize.query(
+        `UPDATE horarios_disponiveis
+         SET status = :statusAntigo
+         WHERE id = :horarioAntigoId
+           AND tenant_id = :tenantId`,
+        {
+          replacements: {
+            statusAntigo,
+            horarioAntigoId: atual.horario_id,
+            tenantId,
+          },
+          transaction,
+        }
+      );
+
+      await sequelize.query(
+        `UPDATE horarios_disponiveis
+         SET status = 'ocupado'
+         WHERE id = :novoHorarioId
+           AND tenant_id = :tenantId`,
+        {
+          replacements: { novoHorarioId, tenantId },
+          transaction,
+        }
+      );
+
+      await sequelize.query(
+        `UPDATE agendamentos
+         SET horario_id = :novoHorarioId,
+             confirmacao_status = 'aguardando',
+             atualizado_em = NOW()
+         WHERE id = :agendamentoId
+           AND tenant_id = :tenantId`,
+        {
+          replacements: { novoHorarioId, agendamentoId, tenantId },
+          transaction,
+        }
+      );
+
+      await transaction.commit();
+      return res.status(200).json({
+        message: 'Sessão remarcada com sucesso.',
+        novo_horario: novoHorario,
+      });
+    } catch (error) {
+      await transaction.rollback();
+      console.error('Erro ao remarcar sessão:', error);
+      return res.status(500).json({ message: 'Erro ao remarcar sessão.' });
+    }
+  }
 }
 
 export default new AgendamentoController();

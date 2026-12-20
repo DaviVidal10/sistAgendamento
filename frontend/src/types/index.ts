@@ -98,6 +98,9 @@ export interface HorarioAgenda {
   cliente_id: number | null;
   cliente_nome: string | null;
   cliente_telefone?: string | null;
+  ultima_nota_privada?: string | null;
+  ultima_nota_data?: string | null;
+  ultima_nota_hora?: string | null;
 }
 
 export interface AgendamentoCliente {

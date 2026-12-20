@@ -67,6 +67,7 @@ function formatarTimestampCurto(isoStr?: string | null): string {
 
 interface SessaoDrawerProps {
   horario: HorarioAgenda | null;
+  horariosLivresFuturos?: HorarioAgenda[];
   enviando: boolean;
   formatarDataCompleta: (d?: string) => string;
   montarLinkConfirmacaoWhatsApp: (h: HorarioAgenda) => string | null;
@@ -89,6 +90,10 @@ interface SessaoDrawerProps {
     horarioId: number,
     payload: { data: string; hora_inicio: string; hora_fim: string }
   ) => Promise<boolean>;
+  onRemarcarSessao?: (
+    agendamentoId: number,
+    novoHorarioId: number
+  ) => Promise<boolean>;
   onDesmarcar: (horarioId: number) => Promise<boolean>;
   onEncerrarRecorrencia: (grupoId: string, aPartirDe: string) => Promise<boolean>;
   onExcluirHorario: (horarioId: number) => Promise<boolean>;
@@ -96,6 +101,7 @@ interface SessaoDrawerProps {
 
 export function SessaoDrawer({
   horario,
+  horariosLivresFuturos = [],
   enviando,
   formatarDataCompleta,
   montarLinkConfirmacaoWhatsApp,
@@ -108,11 +114,14 @@ export function SessaoDrawer({
   onAtualizarPagamento,
   onSalvarNota,
   onSalvarEdicao,
+  onRemarcarSessao,
   onDesmarcar,
   onEncerrarRecorrencia,
   onExcluirHorario,
 }: SessaoDrawerProps) {
   const [editando, setEditando] = useState(false);
+  const [remarcando, setRemarcando] = useState(false);
+  const [novoHorarioIdRemarcar, setNovoHorarioIdRemarcar] = useState('');
   const [editData, setEditData] = useState('');
   const [editInicio, setEditInicio] = useState('');
   const [editFim, setEditFim] = useState('');
@@ -408,6 +417,20 @@ export function SessaoDrawer({
                 <label className="drawer-section-title" htmlFor="drawer-nota-privada">Evolução / Anotações</label>
                 <span className="private-badge" title="Visível apenas para o profissional">Privado</span>
               </div>
+              {horario.ultima_nota_privada && (
+                <div className="private-note-box" style={{ marginBottom: '10px' }}>
+                  <div className="private-note-header">
+                    <span className="private-badge">Contexto da sessão anterior</span>
+                    {horario.ultima_nota_data && (
+                      <span className="private-note-time">
+                        {horario.ultima_nota_data.split('-').reverse().join('/')}
+                        {horario.ultima_nota_hora ? ` • ${formatarHora(horario.ultima_nota_hora)}` : ''}
+                      </span>
+                    )}
+                  </div>
+                  <p className="private-note-text">{horario.ultima_nota_privada}</p>
+                </div>
+              )}
               <form onSubmit={handleSubmitNota}>
                 <textarea id="drawer-nota-privada" name="notaPrivada" className="textarea-clean" style={{ marginBottom: '8px' }} rows={4} maxLength={5000} placeholder="Registre observações clínicas ou evolução da sessão (nunca exibido ao paciente)..." value={notaTexto} onChange={(e) => setNotaTexto(e.target.value)} />
                 <div className="drawer-note-footer">
@@ -427,8 +450,96 @@ export function SessaoDrawer({
           <div className="drawer-section">
             <div className="drawer-section-header">
               <span className="drawer-section-title">Reagendar / editar horário</span>
-              {!editando && <button type="button" className="btn-neutro" onClick={iniciarEdicao}>Alterar data/hora</button>}
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {temAgendamento && !presencaInfo && onRemarcarSessao && !remarcando && (
+                  <button
+                    type="button"
+                    className="btn-outline-royal"
+                    style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                    onClick={() => {
+                      setEditando(false);
+                      setRemarcando(true);
+                      const vagas = horariosLivresFuturos.filter((v) => v.id !== horario.id);
+                      setNovoHorarioIdRemarcar(vagas[0] ? String(vagas[0].id) : '');
+                    }}
+                  >
+                    ↻ Mover p/ vaga livre
+                  </button>
+                )}
+                {!editando && (
+                  <button
+                    type="button"
+                    className="btn-neutro"
+                    onClick={() => {
+                      setRemarcando(false);
+                      iniciarEdicao();
+                    }}
+                  >
+                    Alterar data/hora
+                  </button>
+                )}
+              </div>
             </div>
+            {remarcando && temAgendamento && horario.agendamento_id && onRemarcarSessao && (
+              <form
+                className="drawer-edit-form"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!novoHorarioIdRemarcar) return;
+                  const ok = await onRemarcarSessao(
+                    horario.agendamento_id!,
+                    Number(novoHorarioIdRemarcar)
+                  );
+                  if (ok) setRemarcando(false);
+                }}
+              >
+                {horariosLivresFuturos.filter((v) => v.id !== horario.id).length === 0 ? (
+                  <p className="drawer-helper">
+                    Nenhum outro horário livre futuro disponível na agenda. Libere uma vaga antes ou use &quot;Alterar data/hora&quot;.
+                  </p>
+                ) : (
+                  <>
+                    <label className="label-clean" htmlFor="drawer-remarcar-vaga">
+                      Escolha a nova vaga livre
+                    </label>
+                    <select
+                      id="drawer-remarcar-vaga"
+                      className="select-clean"
+                      required
+                      value={novoHorarioIdRemarcar}
+                      onChange={(e) => setNovoHorarioIdRemarcar(e.target.value)}
+                    >
+                      {horariosLivresFuturos
+                        .filter((v) => v.id !== horario.id)
+                        .map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.data.split('-').reverse().join('/')} • {formatarHora(v.hora_inicio)} – {formatarHora(v.hora_fim)}
+                          </option>
+                        ))}
+                    </select>
+                  </>
+                )}
+                <div className="drawer-presence-grid">
+                  <button
+                    type="button"
+                    className="btn-neutro"
+                    disabled={enviando}
+                    onClick={() => setRemarcando(false)}
+                  >
+                    Cancelar
+                  </button>
+                  {horariosLivresFuturos.filter((v) => v.id !== horario.id).length > 0 && (
+                    <button
+                      type="submit"
+                      className="btn-aprovar"
+                      disabled={enviando || !novoHorarioIdRemarcar}
+                    >
+                      {enviando ? 'Remarcando...' : 'Confirmar remarcação'}
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
             {editando && (
               <form onSubmit={handleSubmitEdicao} className="drawer-edit-form">
                 <div>

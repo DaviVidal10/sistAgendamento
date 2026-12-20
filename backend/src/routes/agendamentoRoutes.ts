@@ -55,5 +55,11 @@ router.patch(
   apenasAdmin,
   (req, res) => AgendamentoController.atualizarMotivoRecusa(req, res)
 );
+router.patch(
+  '/agendamentos/:id/remarcar',
+  verificarLogin,
+  apenasAdmin,
+  (req, res) => AgendamentoController.remarcarSessao(req, res)
+);
 
 export default router;

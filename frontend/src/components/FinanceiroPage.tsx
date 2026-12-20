@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
+import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import { api } from '@/lib/api';
 import { montarMensagemFechamento } from '@/lib/fechamento';
 import { exportarParaExcel } from '@/lib/exportarExcel';
@@ -125,6 +126,15 @@ function formatarListaDatasBR(datas: string[]): string {
   return `${datas.slice(0, -1).join(', ')} e ${datas[datas.length - 1]}`;
 }
 
+function escaparHtml(texto: string): string {
+  return String(texto || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function montarWhatsAppComTexto(telefone?: string | null, texto = ''): string | null {
   if (!telefone) return null;
   const digitos = String(telefone).replace(/\D/g, '');
@@ -156,6 +166,17 @@ export function FinanceiroPage({ onAbrirConfiguracoes }: { onAbrirConfiguracoes?
   const [pacienteQuitando, setPacienteQuitando] = useState<FinanceiroPacienteGrupo | null>(null);
   const [formaQuitacao, setFormaQuitacao] = useState<FormaPagamento>('pix');
   const [incluirPrevistasQuitacao, setIncluirPrevistasQuitacao] = useState(false);
+
+  const [reciboPaciente, setReciboPaciente] = useState<FinanceiroPacienteGrupo | null>(null);
+  const [registroProfissional, setRegistroProfissional] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return localStorage.getItem('atendly_recibo_registro') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [cpfPacienteRecibo, setCpfPacienteRecibo] = useState('');
 
   function mostrarFeedback(texto: string, isErro = false) {
     setToast({ texto: texto || (isErro ? 'Ocorreu um erro.' : 'Operação realizada.'), tipo: isErro ? 'erro' : 'ok' });
@@ -308,6 +329,135 @@ export function FinanceiroPage({ onAbrirConfiguracoes }: { onAbrirConfiguracoes?
     setPacienteQuitando(grupo);
     setFormaQuitacao('pix');
     setIncluirPrevistasQuitacao(grupo.total_a_receber_centavos === 0);
+  }
+
+  function abrirModalRecibo(grupo: FinanceiroPacienteGrupo) {
+    setReciboPaciente(grupo);
+    setCpfPacienteRecibo('');
+  }
+
+  function handleImprimirRecibo() {
+    if (!reciboPaciente) return;
+    const sessoesPagas = reciboPaciente.sessoes.filter(
+      (s) => s.situacao_financeira === 'pago'
+    );
+    if (sessoesPagas.length === 0) {
+      mostrarFeedback('Não há sessões pagas neste mês para emitir recibo.', true);
+      return;
+    }
+
+    try {
+      localStorage.setItem('atendly_recibo_registro', registroProfissional.trim());
+    } catch {
+      // ignora restrição de storage
+    }
+
+    const janela = window.open('', '_blank', 'width=820,height=900');
+    if (!janela) {
+      mostrarFeedback(
+        'Não foi possível abrir a janela de impressão. Libere pop-ups para este site.',
+        true
+      );
+      return;
+    }
+
+    const nomeProfissional = escaparHtml(config?.nome_clinica || 'Atendly');
+    const regLimpo = registroProfissional.trim();
+    const cpfPacLimpo = cpfPacienteRecibo.trim();
+    const nomePaciente = escaparHtml(reciboPaciente.cliente_nome);
+    const mesFormatado = escaparHtml(formatarNomeMes(mesSelecionado));
+    const totalFormatado = escaparHtml(
+      formatarMoeda(reciboPaciente.total_recebido_centavos)
+    );
+    const hojeBR = escaparHtml(new Date().toLocaleDateString('pt-BR'));
+
+    const linhasHtml = sessoesPagas
+      .map((s) => {
+        const forma = s.forma_pagamento
+          ? FORMA_LABELS[s.forma_pagamento] || s.forma_pagamento
+          : '-';
+        const pagoEm = s.pago_em ? formatarDataCompletaIso(s.pago_em) : '-';
+        return `<tr>
+          <td>${escaparHtml(formatarDataBR(s.data))} às ${escaparHtml(formatarHora(s.hora_inicio))}</td>
+          <td>${escaparHtml(s.servico_nome || 'Atendimento')}</td>
+          <td>${escaparHtml(forma)}</td>
+          <td>${escaparHtml(pagoEm)}</td>
+          <td style="text-align:right;font-weight:600;">${escaparHtml(formatarMoeda(s.valor_cobrado_centavos))}</td>
+        </tr>`;
+      })
+      .join('');
+
+    janela.document.write(`<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Recibo - ${nomePaciente} (${mesFormatado})</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 36px; background: #fff; }
+    .box { max-width: 720px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; padding: 32px; }
+    .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #f1f5f9; padding-bottom: 18px; margin-bottom: 22px; }
+    .brand { font-size: 20px; font-weight: 800; color: #0f172a; margin: 0 0 4px; }
+    .sub { font-size: 13px; color: #475569; margin: 0; }
+    .tag { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #1d4ed8; background: #eff6ff; padding: 6px 12px; border-radius: 999px; }
+    .texto { font-size: 15px; line-height: 1.65; color: #1e293b; margin: 0 0 22px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 22px; font-size: 13.5px; }
+    th { text-align: left; padding: 10px 8px; border-bottom: 2px solid #e2e8f0; color: #475569; font-weight: 700; font-size: 12px; text-transform: uppercase; }
+    td { padding: 10px 8px; border-bottom: 1px solid #f1f5f9; }
+    .total-row { display: flex; justify-content: space-between; align-items: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 18px; margin-bottom: 36px; }
+    .total-label { font-size: 14px; font-weight: 600; color: #475569; }
+    .total-val { font-size: 20px; font-weight: 800; color: #065f46; }
+    .assinatura { margin-top: 44px; text-align: center; }
+    .linha { width: 280px; border-top: 1px solid #94a3b8; margin: 0 auto 8px; }
+    .rodape { margin-top: 28px; text-align: center; font-size: 11.5px; color: #94a3b8; }
+    @media print {
+      body { padding: 0; }
+      .box { border: none; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="top">
+      <div>
+        <h1 class="brand">${nomeProfissional}</h1>
+        ${regLimpo ? `<p class="sub">${escaparHtml(regLimpo)}</p>` : ''}
+        <p class="sub">Emitido em ${hojeBR}</p>
+      </div>
+      <span class="tag">Recibo de Pagamento</span>
+    </div>
+    <p class="texto">
+      Recebi de <strong>${nomePaciente}</strong>${cpfPacLimpo ? ` (CPF: ${escaparHtml(cpfPacLimpo)})` : ''} a importância de <strong>${totalFormatado}</strong>, referente a <strong>${sessoesPagas.length} atendimento(s)</strong> realizado(s) em <strong>${mesFormatado}</strong>, discriminados abaixo:
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>Data / Horário</th>
+          <th>Atendimento</th>
+          <th>Forma</th>
+          <th>Pago em</th>
+          <th style="text-align:right;">Valor</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${linhasHtml}
+      </tbody>
+    </table>
+    <div class="total-row">
+      <span class="total-label">Total recebido no mês</span>
+      <span class="total-val">${totalFormatado}</span>
+    </div>
+    <div class="assinatura">
+      <div class="linha"></div>
+      <strong>${nomeProfissional}</strong>
+      ${regLimpo ? `<p class="sub" style="margin-top:2px;">${escaparHtml(regLimpo)}</p>` : ''}
+    </div>
+    <p class="rodape">Documento gerado via Atendly • Referência: ${mesFormatado}</p>
+  </div>
+  <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`);
+    janela.document.close();
   }
 
   async function handleAlternarPagoRapido(item: FinanceiroLancamento) {
@@ -568,6 +718,18 @@ export function FinanceiroPage({ onAbrirConfiguracoes }: { onAbrirConfiguracoes?
                               Copiar resumo
                             </button>
                           ))}
+                          {grupo.total_recebido_centavos > 0 && (
+                            <button
+                              type="button"
+                              className="btn-neutro"
+                              onClick={() => abrirModalRecibo(grupo)}
+                              title="Gerar recibo mensal para imprimir ou salvar em PDF"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                            >
+                              <PrintOutlinedIcon sx={{ fontSize: 15 }} />
+                              Recibo
+                            </button>
+                          )}
                           {podeQuitar && (
                             <button type="button" className="btn-aprovar" disabled={salvandoId === `pac-${grupo.cliente_id}`} onClick={() => abrirModalQuitarMes(grupo)}>✓ Quitar mês</button>
                           )}
@@ -648,6 +810,82 @@ export function FinanceiroPage({ onAbrirConfiguracoes }: { onAbrirConfiguracoes?
             </div>
           )}
         </section>
+      )}
+
+      {reciboPaciente && (
+        <div className="modal-backdrop" onClick={() => setReciboPaciente(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3 className="section-title">Recibo mensal</h3>
+                <p className="section-subtitle">
+                  {reciboPaciente.cliente_nome} • {formatarNomeMes(mesSelecionado)}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="toast-close"
+                onClick={() => setReciboPaciente(null)}
+                aria-label="Fechar modal"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="preview-box" style={{ marginBottom: '14px' }}>
+              Serão listadas{' '}
+              <strong>
+                {reciboPaciente.sessoes.filter((s) => s.situacao_financeira === 'pago').length}{' '}
+                sessão(ões) quitada(s)
+              </strong>
+              , totalizando{' '}
+              <strong>{formatarMoeda(reciboPaciente.total_recebido_centavos)}</strong>.
+            </div>
+
+            <label className="label-clean" htmlFor="recibo-registro-prof">
+              Registro profissional / CPF ou CNPJ (opcional — fica salvo neste navegador)
+            </label>
+            <input
+              id="recibo-registro-prof"
+              className="input-clean"
+              type="text"
+              placeholder="Ex: CRP 02/12345 • CPF 000.000.000-00"
+              value={registroProfissional}
+              onChange={(e) => setRegistroProfissional(e.target.value)}
+            />
+
+            <label className="label-clean" htmlFor="recibo-cpf-pac">
+              CPF do paciente (opcional)
+            </label>
+            <input
+              id="recibo-cpf-pac"
+              className="input-clean"
+              type="text"
+              placeholder="Ex: 000.000.000-00"
+              value={cpfPacienteRecibo}
+              onChange={(e) => setCpfPacienteRecibo(e.target.value)}
+            />
+
+            <div className="modal-actions-row">
+              <button
+                type="button"
+                className="btn-neutro"
+                onClick={() => setReciboPaciente(null)}
+              >
+                Fechar
+              </button>
+              <button
+                type="button"
+                className="btn-royal"
+                style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                onClick={handleImprimirRecibo}
+              >
+                <PrintOutlinedIcon sx={{ fontSize: 17 }} />
+                Imprimir / Salvar PDF
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {pacienteQuitando && (

@@ -21,6 +21,22 @@ function calcularQtdBlocos(inicio: string, fim: string, duracaoMin: number): num
   return diferenca > 0 ? Math.floor(diferenca / duracaoMin) : 0;
 }
 
+function calcularFimPorQuantidade(
+  inicio: string,
+  duracaoMin: number,
+  quantidade: number
+): string | null {
+  if (!inicio || !Number.isFinite(duracaoMin) || duracaoMin <= 0) return null;
+  if (!Number.isInteger(quantidade) || quantidade <= 0) return null;
+  const [h1, m1] = inicio.split(':').map(Number);
+  if (!Number.isFinite(h1) || !Number.isFinite(m1)) return null;
+  const totalMin = h1 * 60 + m1 + duracaoMin * quantidade;
+  if (totalMin > 23 * 60 + 59) return null;
+  const hh = String(Math.floor(totalMin / 60)).padStart(2, '0');
+  const mm = String(totalMin % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
 function calcularInfoRecorrencia(
   dataStr: string,
   somarDias: (d: string, n: number) => string,
@@ -120,6 +136,7 @@ export function AgendaModais({
   const [inicioFaixa, setInicioFaixa] = useState('08:00');
   const [fimFaixa, setFimFaixa] = useState('12:00');
   const [duracao, setDuracao] = useState<number | string>(60);
+  const [quantidadeHorarios, setQuantidadeHorarios] = useState<string>('4');
   const [diasGrade, setDiasGrade] = useState<number[]>([1, 2, 3, 4, 5]);
   const [semanasGrade, setSemanasGrade] = useState(4);
 
@@ -145,7 +162,54 @@ export function AgendaModais({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [modalAtivo, enviando, onFechar]);
 
-  const qtdBlocosPreview = calcularQtdBlocos(inicioFaixa, fimFaixa, Number(duracao));
+  const qtdNum = Number(quantidadeHorarios);
+  const quantidadeValida =
+    quantidadeHorarios.trim() !== '' &&
+    Number.isInteger(qtdNum) &&
+    qtdNum > 0;
+  const fimCalculadoExcedeDia =
+    quantidadeValida &&
+    Number(duracao) > 0 &&
+    calcularFimPorQuantidade(inicioFaixa, Number(duracao), qtdNum) === null;
+
+  const qtdBlocosPreview =
+    quantidadeValida && !fimCalculadoExcedeDia
+      ? calcularQtdBlocos(inicioFaixa, fimFaixa, Number(duracao))
+      : 0;
+
+  function atualizarPorQuantidade(novaQtdStr: string) {
+    setQuantidadeHorarios(novaQtdStr);
+    const n = Number(novaQtdStr);
+    if (novaQtdStr.trim() !== '' && Number.isInteger(n) && n > 0) {
+      const novoFim = calcularFimPorQuantidade(inicioFaixa, Number(duracao), n);
+      if (novoFim) setFimFaixa(novoFim);
+    }
+  }
+
+  function atualizarInicioFaixa(novoInicio: string) {
+    setInicioFaixa(novoInicio);
+    if (quantidadeValida) {
+      const novoFim = calcularFimPorQuantidade(novoInicio, Number(duracao), qtdNum);
+      if (novoFim) setFimFaixa(novoFim);
+    }
+  }
+
+  function atualizarDuracaoFaixa(novaDuracao: number | string) {
+    setDuracao(novaDuracao);
+    const durNum = Number(novaDuracao);
+    if (quantidadeValida && durNum > 0) {
+      const novoFim = calcularFimPorQuantidade(inicioFaixa, durNum, qtdNum);
+      if (novoFim) setFimFaixa(novoFim);
+    }
+  }
+
+  function atualizarFimFaixa(novoFim: string) {
+    setFimFaixa(novoFim);
+    const qtdCalculada = calcularQtdBlocos(inicioFaixa, novoFim, Number(duracao));
+    if (qtdCalculada > 0) {
+      setQuantidadeHorarios(String(qtdCalculada));
+    }
+  }
 
   const previewGrade = useMemo(() => {
     if (!dataFaixa || diasGrade.length === 0 || qtdBlocosPreview === 0) return null;
@@ -269,24 +333,57 @@ export function AgendaModais({
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
                   <label className="label-clean" htmlFor="liberar-inicio">Início</label>
-                  <input id="liberar-inicio" name="inicioFaixa" className="input-clean" type="time" required value={inicioFaixa} onChange={(e) => setInicioFaixa(e.target.value)} />
+                  <input id="liberar-inicio" name="inicioFaixa" className="input-clean" type="time" required value={inicioFaixa} onChange={(e) => atualizarInicioFaixa(e.target.value)} />
                 </div>
                 <div>
                   <label className="label-clean" htmlFor="liberar-fim">Fim</label>
-                  <input id="liberar-fim" name="fimFaixa" className="input-clean" type="time" required value={fimFaixa} onChange={(e) => setFimFaixa(e.target.value)} />
+                  <input id="liberar-fim" name="fimFaixa" className="input-clean" type="time" required value={fimFaixa} onChange={(e) => atualizarFimFaixa(e.target.value)} />
                 </div>
               </div>
+
+              <label className="label-clean" htmlFor="liberar-quantidade">
+                Quantidade de horários por dia
+              </label>
+              <div className="preset-chips">
+                {[1, 2, 4, 6, 8].map((qtd) => (
+                  <button
+                    type="button"
+                    key={qtd}
+                    className={`preset-chip ${quantidadeValida && qtdNum === qtd ? 'ativo' : ''}`}
+                    onClick={() => atualizarPorQuantidade(String(qtd))}
+                  >
+                    {qtd} {qtd === 1 ? 'horário' : 'horários'}
+                  </button>
+                ))}
+              </div>
+              <input
+                id="liberar-quantidade"
+                name="quantidadeHorarios"
+                className="input-clean"
+                type="number"
+                min="1"
+                max="24"
+                step="1"
+                required
+                placeholder="Ex: 4"
+                value={quantidadeHorarios}
+                onChange={(e) => atualizarPorQuantidade(e.target.value)}
+              />
 
               <label className="label-clean" htmlFor="liberar-duracao">Duração de cada consulta</label>
               <div className="preset-chips">
                 {[30, 45, 50, 60].map((min) => (
-                  <button type="button" key={min} className={`preset-chip ${Number(duracao) === min ? 'ativo' : ''}`} onClick={() => setDuracao(min)}>{min} min</button>
+                  <button type="button" key={min} className={`preset-chip ${Number(duracao) === min ? 'ativo' : ''}`} onClick={() => atualizarDuracaoFaixa(min)}>{min} min</button>
                 ))}
               </div>
-              <input id="liberar-duracao" name="duracao" className="input-clean" type="number" min="10" step="5" required value={duracao} onChange={(e) => setDuracao(e.target.value)} />
+              <input id="liberar-duracao" name="duracao" className="input-clean" type="number" min="10" step="5" required value={duracao} onChange={(e) => atualizarDuracaoFaixa(e.target.value)} />
 
               <div className="preview-box">
-                {qtdBlocosPreview === 0 ? (
+                {!quantidadeValida ? (
+                  <span style={{ color: '#991b1b' }}>Informe uma quantidade inteira maior que zero (ex.: 1, 2, 4...).</span>
+                ) : fimCalculadoExcedeDia ? (
+                  <span style={{ color: '#991b1b' }}>Essa quantidade de horários ultrapassa 23:59 para o início escolhido. Reduza a quantidade ou antecipe o início.</span>
+                ) : qtdBlocosPreview === 0 ? (
                   <span style={{ color: '#991b1b' }}>O horário final deve ser maior que o inicial.</span>
                 ) : modoLiberar === 'grade' ? (
                   previewGrade ? (
@@ -295,12 +392,12 @@ export function AgendaModais({
                     <span style={{ color: '#991b1b' }}>Selecione pelo menos um dia da semana.</span>
                   )
                 ) : (
-                  <span>Serão gerados <strong>{qtdBlocosPreview} horários</strong> de <strong>{duracao} minutos</strong>{dataFaixa ? ` em ${formatarDataCompleta(dataFaixa)}` : ''}.</span>
+                  <span>Serão gerados <strong>{qtdBlocosPreview} {qtdBlocosPreview === 1 ? 'horário' : 'horários'}</strong> de <strong>{duracao} minutos</strong>{dataFaixa ? ` em ${formatarDataCompleta(dataFaixa)}` : ''}.</span>
                 )}
               </div>
 
               <button className="btn-royal" type="submit" style={{ width: '100%' }} disabled={enviando || qtdBlocosPreview === 0 || (modoLiberar === 'grade' && !previewGrade)}>
-                {enviando ? 'Liberando horários...' : modoLiberar === 'grade' ? `Gerar grade (${previewGrade?.totalBlocos || 0} horários)` : `Gerar ${qtdBlocosPreview} horários`}
+                {enviando ? 'Liberando horários...' : modoLiberar === 'grade' ? `Gerar grade (${previewGrade?.totalBlocos || 0} horários)` : `Gerar ${qtdBlocosPreview} ${qtdBlocosPreview === 1 ? 'horário' : 'horários'}`}
               </button>
             </form>
           </div>

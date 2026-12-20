@@ -50,11 +50,32 @@ class HorarioController {
             a.recorrente,
             u.id AS cliente_id,
             u.nome AS cliente_nome,
-            u.telefone AS cliente_telefone
+            u.telefone AS cliente_telefone,
+            prev_nota.nota_privada AS ultima_nota_privada,
+            prev_nota.data AS ultima_nota_data,
+            prev_nota.hora_inicio AS ultima_nota_hora
           FROM horarios_disponiveis h
           LEFT JOIN agendamentos a ON a.horario_id = h.id AND a.tenant_id = :tenantId AND a.status != 'recusado'
           LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = :tenantId
           LEFT JOIN usuarios u ON u.id = a.cliente_id AND u.tenant_id = :tenantId
+          LEFT JOIN LATERAL (
+            SELECT
+              a2.nota_privada,
+              TO_CHAR(h2.data, 'YYYY-MM-DD') AS data,
+              h2.hora_inicio
+            FROM agendamentos a2
+            JOIN horarios_disponiveis h2 ON h2.id = a2.horario_id AND h2.tenant_id = :tenantId
+            WHERE a.cliente_id IS NOT NULL
+              AND a2.tenant_id = :tenantId
+              AND a2.cliente_id = a.cliente_id
+              AND a2.id != a.id
+              AND a2.status = 'aprovado'
+              AND a2.nota_privada IS NOT NULL
+              AND TRIM(a2.nota_privada) != ''
+              AND (h2.data < h.data OR (h2.data = h.data AND h2.hora_inicio < h.hora_inicio))
+            ORDER BY h2.data DESC, h2.hora_inicio DESC
+            LIMIT 1
+          ) prev_nota ON TRUE
           WHERE h.tenant_id = :tenantId
             AND h.status != 'cancelado'
           ORDER BY h.data ASC, h.hora_inicio ASC`,
