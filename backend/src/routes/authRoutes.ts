@@ -16,6 +16,16 @@ const authLimiter = rateLimit({
   },
 });
 
+const publicLookupLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    message: 'Muitas consultas em pouco tempo. Aguarde alguns instantes.',
+  },
+});
+
 router.post('/cadastro', authLimiter, (req, res) =>
   AuthController.cadastro(req, res)
 );
@@ -23,10 +33,10 @@ router.post('/login', authLimiter, (req, res) =>
   AuthController.login(req, res)
 );
 router.get('/me', verificarLogin, (req, res) => AuthController.me(req, res));
-router.patch('/me', verificarLogin, (req, res) =>
+router.patch('/me', verificarLogin, authLimiter, (req, res) =>
   AuthController.atualizarMe(req, res)
 );
-router.get('/espaco/:slug', (req, res) =>
+router.get('/espaco/:slug', publicLookupLimiter, (req, res) =>
   AuthController.obterEspacoPublico(req, res)
 );
 

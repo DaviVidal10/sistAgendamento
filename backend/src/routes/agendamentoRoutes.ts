@@ -1,15 +1,26 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import AgendamentoController from '../controllers/AgendamentoController';
 import FinanceiroController from '../controllers/FinanceiroController';
 import { apenasAdmin, verificarLogin } from '../middlewares/authMiddleware';
 
 const router = Router();
 
+const publicConfirmLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    message: 'Muitas tentativas em pouco tempo. Aguarde alguns instantes.',
+  },
+});
+
 // Rotas públicas de confirmação por token UUID
-router.get('/confirmar/:token', (req, res) =>
+router.get('/confirmar/:token', publicConfirmLimiter, (req, res) =>
   AgendamentoController.consultarConfirmacaoPublica(req, res)
 );
-router.patch('/confirmar/:token', (req, res) =>
+router.patch('/confirmar/:token', publicConfirmLimiter, (req, res) =>
   AgendamentoController.responderConfirmacaoPublica(req, res)
 );
 

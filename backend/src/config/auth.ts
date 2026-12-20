@@ -16,9 +16,15 @@ export interface TokenPayload {
   tipo: 'superadmin' | 'admin' | 'cliente';
 }
 
+const jwtSecretEnv = (process.env.JWT_SECRET || '').trim();
+
+if (process.env.NODE_ENV === 'production' && jwtSecretEnv.length < 16) {
+  throw new Error(
+    'JWT_SECRET obrigatório em produção (defina uma chave aleatória com pelo menos 16 caracteres).'
+  );
+}
+
 export const authConfig = {
-  secret:
-    process.env.JWT_SECRET ||
-    'sistagendamento-dev-secret-troque-em-producao',
+  secret: jwtSecretEnv || 'sistagendamento-dev-secret-troque-em-producao',
   expiresIn: (process.env.JWT_EXPIRES_IN || '20m') as SignOptions['expiresIn'],
 };

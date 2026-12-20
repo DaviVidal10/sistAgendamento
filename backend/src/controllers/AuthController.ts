@@ -39,6 +39,19 @@ class AuthController {
         .json({ message: 'Nome, e-mail e senha são obrigatórios.' });
     }
 
+    const emailNormalizadoCheck = String(email).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNormalizadoCheck)) {
+      return res
+        .status(400)
+        .json({ message: 'Informe um endereço de e-mail válido.' });
+    }
+
+    if (senhaLimpa.length < 6) {
+      return res
+        .status(400)
+        .json({ message: 'A senha deve ter pelo menos 6 caracteres.' });
+    }
+
     try {
       const slugInformado = tenant_slug || req.headers['x-tenant-slug'];
       const tenant = await resolverTenant(slugInformado);

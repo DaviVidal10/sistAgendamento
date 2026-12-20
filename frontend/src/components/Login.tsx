@@ -23,6 +23,7 @@ export function Login({
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
+  const [aceitouLgpd, setAceitouLgpd] = useState(false);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
   const [carregando, setCarregando] = useState(false);
@@ -31,6 +32,17 @@ export function Login({
     e.preventDefault();
     setErro('');
     setAviso('');
+    if (modoCadastro) {
+      if (senha.trim().length < 6) {
+        setErro('A senha deve ter pelo menos 6 caracteres.');
+        return;
+      }
+      if (!aceitouLgpd) {
+        setErro('Confirme o aceite de privacidade (LGPD) para criar sua conta.');
+        return;
+      }
+    }
+
     setCarregando(true);
 
     try {
@@ -50,6 +62,7 @@ export function Login({
         setModoCadastro(false);
         setSenha('');
         setMostrarSenha(false);
+        setAceitouLgpd(false);
       } else {
         const dados = await api<{ token: string; usuario: Usuario }>(
           '/auth/login',
@@ -78,6 +91,7 @@ export function Login({
   function alternarModo() {
     setModoCadastro((atual) => !atual);
     setMostrarSenha(false);
+    setAceitouLgpd(false);
     setErro('');
     setAviso('');
   }
@@ -168,12 +182,17 @@ export function Login({
                 className="input-clean password-input"
                 type={mostrarSenha ? 'text' : 'password'}
                 required
+                minLength={modoCadastro ? 6 : undefined}
                 autoComplete={
                   modoCadastro ? 'new-password' : 'current-password'
                 }
                 value={senha}
                 onChange={(e) => setSenha(e.target.value)}
-                placeholder="Digite sua senha"
+                placeholder={
+                  modoCadastro
+                    ? 'Mínimo de 6 caracteres'
+                    : 'Digite sua senha'
+                }
               />
               <button
                 type="button"
@@ -191,6 +210,26 @@ export function Login({
               </button>
             </div>
           </div>
+
+          {modoCadastro && (
+            <label
+              className="config-checkbox-row"
+              htmlFor="auth-lgpd"
+              style={{ marginBottom: '14px', fontSize: '0.8rem', alignItems: 'flex-start' }}
+            >
+              <input
+                id="auth-lgpd"
+                type="checkbox"
+                checked={aceitouLgpd}
+                onChange={(e) => setAceitouLgpd(e.target.checked)}
+                required
+                style={{ marginTop: '2px' }}
+              />
+              <span>
+                Concordo com o tratamento dos meus dados cadastrais (nome, e-mail e agendamentos) exclusivamente para gestão das minhas consultas, conforme a LGPD.
+              </span>
+            </label>
+          )}
 
           <button
             className="btn-royal auth-submit"
