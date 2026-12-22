@@ -15,12 +15,13 @@ export interface UsuarioAttributes {
   telefone: string | null;
   valor_sessao_padrao_centavos: number | null;
   google_sub: string | null;
+  precisa_trocar_senha: boolean;
   criado_em: Date;
 }
 
 export type UsuarioCreationAttributes = Optional<
   UsuarioAttributes,
-  'id' | 'tenant_id' | 'perfil_usuario_id' | 'ativo' | 'telefone' | 'valor_sessao_padrao_centavos' | 'google_sub' | 'criado_em'
+  'id' | 'tenant_id' | 'perfil_usuario_id' | 'ativo' | 'telefone' | 'valor_sessao_padrao_centavos' | 'google_sub' | 'precisa_trocar_senha' | 'criado_em'
 >;
 
 class Usuario
@@ -38,6 +39,7 @@ class Usuario
   declare telefone: string | null;
   declare valor_sessao_padrao_centavos: number | null;
   declare google_sub: string | null;
+  declare precisa_trocar_senha: boolean;
   declare criado_em: Date;
 
   declare perfilUsuario?: PerfilUsuario;
@@ -108,6 +110,11 @@ Usuario.init(
     google_sub: {
       type: DataTypes.STRING(120),
       allowNull: true,
+    },
+    precisa_trocar_senha: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
     },
     criado_em: {
       type: DataTypes.DATE,

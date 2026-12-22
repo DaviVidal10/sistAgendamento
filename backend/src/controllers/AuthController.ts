@@ -210,6 +210,7 @@ class AuthController {
         perfil: perfilNome,
         perfil_usuario_id: perfilUsuarioId,
         tipo: usuario.tipo,
+        precisa_trocar_senha: Boolean(usuario.precisa_trocar_senha),
       };
 
       const token = jwt.sign(payload, authConfig.secret, {
@@ -230,6 +231,7 @@ class AuthController {
           tipo: usuario.tipo,
           perfil: perfilNome,
           perfil_usuario_id: perfilUsuarioId,
+          precisa_trocar_senha: Boolean(usuario.precisa_trocar_senha),
         },
       });
     } catch (error) {
@@ -260,6 +262,7 @@ class AuthController {
           'tipo',
           'perfil_usuario_id',
           'telefone',
+          'precisa_trocar_senha',
         ],
         include: [
           {
@@ -291,6 +294,7 @@ class AuthController {
           tipo: plain.tipo,
           perfil_usuario_id: plain.perfil_usuario_id,
           telefone: plain.telefone,
+          precisa_trocar_senha: Boolean(plain.precisa_trocar_senha),
         },
       });
     } catch (error) {
@@ -363,6 +367,7 @@ class AuthController {
         email: string;
         telefone?: string | null;
         senha_hash?: string;
+        precisa_trocar_senha?: boolean;
       } = {
         nome: nomeLimpo,
         email: emailLimpo,
@@ -372,7 +377,19 @@ class AuthController {
         dadosAtualizacao.telefone = telefoneLimpo;
       }
 
+      if (usuario.precisa_trocar_senha && !novaSenhaLimpa) {
+        return res.status(400).json({
+          message:
+            'Esta é uma senha temporária. Defina uma nova senha pessoal para continuar.',
+        });
+      }
+
       if (novaSenhaLimpa) {
+        if (usuario.precisa_trocar_senha && novaSenhaLimpa === senhaAtualLimpa) {
+          return res.status(400).json({
+            message: 'A nova senha deve ser diferente da senha temporária.',
+          });
+        }
         const senhaValida = await bcrypt.compare(
           senhaAtualLimpa,
           usuario.senha_hash
@@ -383,6 +400,7 @@ class AuthController {
             .json({ message: 'A senha atual informada está incorreta.' });
         }
         dadosAtualizacao.senha_hash = await bcrypt.hash(novaSenhaLimpa, 10);
+        dadosAtualizacao.precisa_trocar_senha = false;
       }
 
       await usuario.update(dadosAtualizacao);
@@ -402,6 +420,7 @@ class AuthController {
         perfil: perfilNome,
         perfil_usuario_id: perfilUsuarioId,
         tipo: usuario.tipo,
+        precisa_trocar_senha: Boolean(usuario.precisa_trocar_senha),
       };
 
       const novoToken = jwt.sign(novoPayload, authConfig.secret, {
@@ -425,6 +444,7 @@ class AuthController {
           tipo: usuario.tipo,
           perfil: perfilNome,
           perfil_usuario_id: perfilUsuarioId,
+          precisa_trocar_senha: Boolean(usuario.precisa_trocar_senha),
         },
       });
     } catch (error) {
@@ -642,8 +662,16 @@ class AuthController {
       }
 
       if (usuario && usuario.tenant) {
-        if (!usuario.google_sub) {
-          await usuario.update({ google_sub: googleSub });
+        const updatesGoogle: {
+          google_sub?: string;
+          precisa_trocar_senha?: boolean;
+        } = {};
+        if (!usuario.google_sub) updatesGoogle.google_sub = googleSub;
+        if (usuario.precisa_trocar_senha) {
+          updatesGoogle.precisa_trocar_senha = false;
+        }
+        if (Object.keys(updatesGoogle).length > 0) {
+          await usuario.update(updatesGoogle);
         }
       } else {
         const tenantDestino = await resolverTenant(slugInformado);

@@ -294,6 +294,7 @@ class SuperAdminController {
           senha_hash: senhaHash,
           tipo: 'admin',
           perfil_usuario_id: perfilAdmin ? perfilAdmin.id : null,
+          precisa_trocar_senha: true,
           ativo: true,
         },
         { transaction }
@@ -428,7 +429,10 @@ class SuperAdminController {
 
       const senhaTemporaria = crypto.randomBytes(5).toString('hex');
       const senhaHash = await bcrypt.hash(senhaTemporaria, 10);
-      await admin.update({ senha_hash: senhaHash });
+      await admin.update({
+        senha_hash: senhaHash,
+        precisa_trocar_senha: true,
+      });
 
       await registrarAuditoria(
         req,

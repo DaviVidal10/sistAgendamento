@@ -35,6 +35,17 @@ export function verificarLogin(
       });
     }
     req.usuario = dadosUsuario;
+
+    const rotaAtual = `${req.baseUrl || ''}${req.path || ''}`;
+    const ehRotaPerfil = rotaAtual === '/auth/me';
+    if (dadosUsuario.precisa_trocar_senha && !ehRotaPerfil) {
+      return res.status(403).json({
+        message:
+          'Esta é uma senha temporária. Por segurança, defina uma nova senha pessoal para continuar.',
+        precisa_trocar_senha: true,
+      });
+    }
+
     return next();
   } catch {
     return res.status(401).json({ message: 'Token inválido ou expirado.' });

@@ -14,6 +14,7 @@ export interface TokenPayload {
   perfil: string;
   perfil_usuario_id: number;
   tipo: 'superadmin' | 'admin' | 'cliente';
+  precisa_trocar_senha?: boolean;
 }
 
 const jwtSecretEnv = (process.env.JWT_SECRET || '').trim();

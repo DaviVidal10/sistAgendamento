@@ -39,6 +39,7 @@ export interface Usuario {
   perfil?: string;
   perfil_usuario_id?: number | null;
   telefone?: string | null;
+  precisa_trocar_senha?: boolean;
 }
 
 export interface EspacoPublico {

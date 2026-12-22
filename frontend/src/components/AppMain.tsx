@@ -16,6 +16,7 @@ import { ConfiguracoesPage } from '@/components/ConfiguracoesPage';
 import { ClienteDashboard } from '@/components/ClienteDashboard';
 import { SuperAdminDashboard } from '@/components/SuperAdminDashboard';
 import { MeuPerfilModal } from '@/components/MeuPerfilModal';
+import { TrocaSenhaObrigatoria } from '@/components/TrocaSenhaObrigatoria';
 import { BrandLogo } from '@/components/BrandLogo';
 import { useTema } from '@/components/ThemeRegistry';
 import { api } from '@/lib/api';
@@ -213,6 +214,16 @@ export function AppMain({ tenantSlugInicial }: AppMainProps = {}) {
         onLoginSucesso={entrar}
         avisoInicial={avisoSessao}
         espacoPublico={espacoPublico}
+      />
+    );
+  }
+
+  if (usuario.precisa_trocar_senha) {
+    return (
+      <TrocaSenhaObrigatoria
+        usuario={usuario}
+        onSenhaAtualizada={atualizarPerfilLocal}
+        onSair={sair}
       />
     );
   }
