@@ -5,6 +5,7 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { api } from '@/lib/api';
 import { BrandLogo } from '@/components/BrandLogo';
+import { GoogleLoginButton } from '@/components/GoogleLoginButton';
 import type { EspacoPublico, Usuario } from '@/types';
 
 interface LoginProps {
@@ -137,6 +138,13 @@ export function Login({
             {aviso}
           </div>
         )}
+
+        <GoogleLoginButton
+          tenantSlug={espacoPublico?.slug}
+          textoBotao={modoCadastro ? 'signup_with' : 'continue_with'}
+          onSucesso={onLoginSucesso}
+          onErro={(msg) => setErro(msg)}
+        />
 
         <form onSubmit={handleSubmit} className="auth-form">
           {modoCadastro && (

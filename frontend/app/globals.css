@@ -98,6 +98,91 @@ body {
   flex-direction: column;
 }
 
+.google-login-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+  width: 100%;
+}
+
+.btn-google-custom {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 44px;
+  padding: 0 44px;
+  border-radius: 999px;
+  border: 1px solid var(--borda-suave);
+  background: #ffffff;
+  color: #1f2937;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.btn-google-custom:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.btn-google-custom:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.btn-google-icon {
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-google-text {
+  text-align: center;
+  line-height: 1;
+}
+
+[data-theme='dark'] .btn-google-custom {
+  background: #1e2533;
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #f8fafc;
+}
+
+[data-theme='dark'] .btn-google-custom:hover:not(:disabled) {
+  background: #273043;
+  border-color: rgba(148, 163, 184, 0.42);
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  color: var(--texto-suave);
+  font-size: 0.78rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--borda-suave);
+}
+
 .auth-field {
   margin-bottom: 4px;
 }

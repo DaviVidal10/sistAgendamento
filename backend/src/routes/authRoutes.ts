@@ -32,6 +32,9 @@ router.post('/cadastro', authLimiter, (req, res) =>
 router.post('/login', authLimiter, (req, res) =>
   AuthController.login(req, res)
 );
+router.post('/google', authLimiter, (req, res) =>
+  AuthController.loginGoogle(req, res)
+);
 router.get('/me', verificarLogin, (req, res) => AuthController.me(req, res));
 router.patch('/me', verificarLogin, authLimiter, (req, res) =>
   AuthController.atualizarMe(req, res)

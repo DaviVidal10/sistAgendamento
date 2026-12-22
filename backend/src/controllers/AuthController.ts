@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { UniqueConstraintError } from 'sequelize';
+import { OAuth2Client } from 'google-auth-library';
+import { Op, UniqueConstraintError } from 'sequelize';
 import { authConfig, TokenPayload } from '../config/auth';
 import { PerfilUsuario, Tenant, Usuario } from '../models';
 
@@ -465,6 +467,280 @@ class AuthController {
       return res
         .status(500)
         .json({ message: 'Erro ao consultar dados da agenda.' });
+    }
+  }
+
+  async loginGoogle(req: Request, res: Response): Promise<Response> {
+    const googleClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+    if (!googleClientId) {
+      return res.status(503).json({
+        message: 'Login com Google ainda não está configurado neste ambiente.',
+      });
+    }
+
+    const { credential, access_token, tenant_slug } = req.body || {};
+    const temCredential =
+      typeof credential === 'string' && credential.trim().length > 0;
+    const temAccessToken =
+      typeof access_token === 'string' && access_token.trim().length > 0;
+
+    if (!temCredential && !temAccessToken) {
+      return res
+        .status(400)
+        .json({ message: 'Token de autenticação do Google não fornecido.' });
+    }
+
+    try {
+      let googleSub = '';
+      let emailNormalizado = '';
+      let nomeGoogle = '';
+
+      if (temCredential) {
+        const client = new OAuth2Client(googleClientId);
+        const ticket = await client.verifyIdToken({
+          idToken: credential.trim(),
+          audience: googleClientId,
+        });
+
+        const googlePayload = ticket.getPayload();
+        if (
+          !googlePayload ||
+          !googlePayload.sub ||
+          !googlePayload.email ||
+          !googlePayload.email_verified
+        ) {
+          return res.status(401).json({
+            message:
+              'Não foi possível validar sua conta Google (e-mail não verificado).',
+          });
+        }
+
+        googleSub = String(googlePayload.sub).trim();
+        emailNormalizado = String(googlePayload.email).trim().toLowerCase();
+        nomeGoogle =
+          String(googlePayload.name || '').trim() ||
+          emailNormalizado.split('@')[0];
+      } else {
+        const tokenLimpo = access_token.trim();
+        const infoRes = await fetch(
+          `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(tokenLimpo)}`
+        );
+        if (!infoRes.ok) {
+          return res.status(401).json({
+            message: 'Token do Google inválido ou expirado. Tente novamente.',
+          });
+        }
+
+        const tokenInfo = (await infoRes.json()) as {
+          aud?: string;
+          azp?: string;
+        };
+        if (
+          tokenInfo.aud !== googleClientId &&
+          tokenInfo.azp !== googleClientId
+        ) {
+          return res.status(401).json({
+            message: 'Token do Google não pertence a este aplicativo.',
+          });
+        }
+
+        const userRes = await fetch(
+          'https://www.googleapis.com/oauth2/v3/userinfo',
+          {
+            headers: { Authorization: `Bearer ${tokenLimpo}` },
+          }
+        );
+        if (!userRes.ok) {
+          return res.status(401).json({
+            message: 'Não foi possível obter os dados da sua conta Google.',
+          });
+        }
+
+        const userInfo = (await userRes.json()) as {
+          sub?: string;
+          email?: string;
+          email_verified?: boolean;
+          name?: string;
+        };
+
+        if (!userInfo.sub || !userInfo.email || !userInfo.email_verified) {
+          return res.status(401).json({
+            message:
+              'Não foi possível validar sua conta Google (e-mail não verificado).',
+          });
+        }
+
+        googleSub = String(userInfo.sub).trim();
+        emailNormalizado = String(userInfo.email).trim().toLowerCase();
+        nomeGoogle =
+          String(userInfo.name || '').trim() || emailNormalizado.split('@')[0];
+      }
+
+      const slugInformado =
+        typeof (tenant_slug || req.headers['x-tenant-slug']) === 'string'
+          ? String(tenant_slug || req.headers['x-tenant-slug'])
+              .trim()
+              .toLowerCase()
+          : '';
+
+      let usuario: Usuario | null = null;
+
+      if (slugInformado) {
+        const tenant = await Tenant.findOne({
+          where: { slug: slugInformado, ativo: true },
+        });
+        if (!tenant) {
+          return res.status(404).json({
+            message: 'Agenda profissional não encontrada ou inativa.',
+          });
+        }
+
+        usuario = await Usuario.findOne({
+          where: {
+            tenant_id: tenant.id,
+            ativo: true,
+            [Op.or]: [{ google_sub: googleSub }, { email: emailNormalizado }],
+          },
+          include: [
+            { model: PerfilUsuario, as: 'perfilUsuario', required: false },
+            { model: Tenant, as: 'tenant', required: true },
+          ],
+        });
+      } else {
+        const candidatos = await Usuario.findAll({
+          where: {
+            ativo: true,
+            [Op.or]: [{ google_sub: googleSub }, { email: emailNormalizado }],
+          },
+          include: [
+            { model: PerfilUsuario, as: 'perfilUsuario', required: false },
+            {
+              model: Tenant,
+              as: 'tenant',
+              where: { ativo: true },
+              required: true,
+            },
+          ],
+          order: [['tenant_id', 'ASC']],
+        });
+
+        if (candidatos.length === 1) {
+          usuario = candidatos[0];
+        } else if (candidatos.length > 1) {
+          usuario =
+            candidatos.find((u) => u.tipo === 'superadmin') ||
+            candidatos.find((u) => u.tipo === 'admin') ||
+            candidatos.find((u) => u.tenant?.slug === 'padrao') ||
+            null;
+          if (!usuario) {
+            return res.status(409).json({
+              message:
+                'Este e-mail possui acesso em mais de uma agenda. Acesse pelo link específico do profissional ou clínica.',
+            });
+          }
+        }
+      }
+
+      if (usuario && usuario.tenant) {
+        if (!usuario.google_sub) {
+          await usuario.update({ google_sub: googleSub });
+        }
+      } else {
+        const tenantDestino = await resolverTenant(slugInformado);
+        if (!tenantDestino) {
+          return res.status(404).json({
+            message: 'Agenda profissional não encontrada ou inativa.',
+          });
+        }
+
+        // Verifica se existe usuário inativo/arquivado com o mesmo e-mail neste espaço
+        const inativo = await Usuario.findOne({
+          where: {
+            tenant_id: tenantDestino.id,
+            email: emailNormalizado,
+            ativo: false,
+          },
+        });
+        if (inativo) {
+          return res.status(403).json({
+            message:
+              'Esta conta está inativa neste espaço. Entre em contato com o profissional.',
+          });
+        }
+
+        const perfilCliente = await PerfilUsuario.findOne({
+          where: { nome: 'cliente' },
+        });
+        const senhaAleatoria = crypto.randomBytes(24).toString('hex');
+        const senhaHash = await bcrypt.hash(senhaAleatoria, 10);
+
+        const criado = await Usuario.create({
+          tenant_id: tenantDestino.id,
+          nome: nomeGoogle.slice(0, 150),
+          email: emailNormalizado,
+          senha_hash: senhaHash,
+          tipo: 'cliente',
+          perfil_usuario_id: perfilCliente ? perfilCliente.id : null,
+          google_sub: googleSub,
+          ativo: true,
+        });
+
+        usuario = await Usuario.findByPk(criado.id, {
+          include: [
+            { model: PerfilUsuario, as: 'perfilUsuario', required: false },
+            { model: Tenant, as: 'tenant', required: true },
+          ],
+        });
+      }
+
+      if (!usuario || !usuario.tenant) {
+        return res
+          .status(401)
+          .json({ message: 'Não foi possível concluir o login com Google.' });
+      }
+
+      const perfilNome = usuario.perfilUsuario?.nome || usuario.tipo;
+      const perfilUsuarioId =
+        usuario.perfil_usuario_id ??
+        (perfilNome === 'superadmin' ? 3 : perfilNome === 'admin' ? 1 : 2);
+
+      const payload: TokenPayload = {
+        id: usuario.id,
+        tenant_id: usuario.tenant.id,
+        tenant_slug: usuario.tenant.slug,
+        tenant_tipo: usuario.tenant.tipo,
+        email: usuario.email,
+        nome: usuario.nome,
+        perfil: perfilNome,
+        perfil_usuario_id: perfilUsuarioId,
+        tipo: usuario.tipo,
+      };
+
+      const token = jwt.sign(payload, authConfig.secret, {
+        expiresIn: authConfig.expiresIn,
+      });
+
+      return res.status(200).json({
+        token,
+        usuario: {
+          id: usuario.id,
+          tenant_id: usuario.tenant.id,
+          tenant_slug: usuario.tenant.slug,
+          tenant_nome: usuario.tenant.nome,
+          tenant_tipo: usuario.tenant.tipo,
+          nome: usuario.nome,
+          email: usuario.email,
+          telefone: usuario.telefone,
+          tipo: usuario.tipo,
+          perfil: perfilNome,
+          perfil_usuario_id: perfilUsuarioId,
+        },
+      });
+    } catch (error) {
+      console.error('Erro ao autenticar com Google:', error);
+      return res.status(401).json({
+        message: 'Token do Google inválido ou expirado. Tente novamente.',
+      });
     }
   }
 }
